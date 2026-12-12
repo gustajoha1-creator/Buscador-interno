@@ -18,6 +18,7 @@ html{scroll-padding-top:env(safe-area-inset-top,0px)}
 body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 main{max-width:640px;margin:0 auto;padding:16px 16px 100px}
 h1{font-size:22px;margin:4px 0 14px}
+h2{font-size:18px;margin:14px 0 8px}
 button{font:inherit;border:0;border-radius:12px;padding:12px 16px;background:var(--ac);color:#fff;font-weight:600;width:100%}
 .dark button{color:#111}
 @media (prefers-color-scheme:dark){button{color:#111}}
@@ -28,6 +29,11 @@ input[type=search]{width:100%;font:inherit;padding:13px 14px;border-radius:12px;
 .bar{height:4px;background:var(--bd);border-radius:2px;overflow:hidden;margin-top:8px;display:none}
 .bar i{display:block;height:100%;width:0;background:var(--ac)}
 .item{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:12px;margin-bottom:8px;cursor:pointer}
+.featured{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:12px;margin-bottom:8px}
+.featured a{display:inline-block;margin-top:8px;color:var(--ac);font-weight:600}
+#sharedModal{position:fixed;inset:0;background:var(--bg);display:none;flex-direction:column;z-index:8;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+#sharedModal.on{display:flex}
+#sharedItems a{display:inline-block;margin-top:8px}
 .item b{word-break:break-word}
 .path{color:var(--mu);font-size:12.5px;word-break:break-all;margin-top:2px}
 .snip{font-size:14px;margin-top:6px;color:var(--tx);word-break:break-word;white-space:pre-wrap}
@@ -63,13 +69,15 @@ hr{border:0;border-top:1px solid var(--bd);margin:12px 0}
 <body>
 <main>
 <h1>🔎 Buscador de archivos</h1>
+<section id="featuredSection" hidden><h2>📌 Archivos destacados</h2><div id="featuredItems"></div></section>
+<button id="sharedOpen" style="margin-bottom:8px;background:var(--acbg);color:var(--ac)">📚 Biblioteca compartida</button>
 <button id="pick">📁 Elegir carpeta</button>
 <input id="f" type="file" webkitdirectory multiple hidden>
 <button id="pick2" style="margin-top:8px;background:var(--acbg);color:var(--ac)">📄 Elegir archivos sueltos (alternativa)</button>
 <input id="f2" type="file" multiple hidden>
 <div class="bar" id="bar"><i id="bi"></i></div>
 <button id="scan" hidden></button>
-<div id="status" role="status" aria-live="polite">Elige una carpeta para empezar. Todo se queda en tu teléfono.</div>
+<div id="status" role="status" aria-live="polite">Elige una carpeta para empezar. Texto, imágenes y documentos comunes se procesan en tu dispositivo.</div>
 <input id="q" type="search" placeholder="Nombre o palabra a buscar…" disabled autocomplete="off">
 <div class="opts">
 <label><input type="checkbox" id="oName" checked> En el nombre</label>
@@ -78,14 +86,16 @@ hr{border:0;border-top:1px solid var(--bd);margin:12px 0}
 <div class="opts"><button class="chip" id="selAll">☑ Seleccionar todos</button></div>
 <div id="res" style="margin-top:12px"></div>
 </main>
-<div id="bar2"><span id="bn"></span><button id="bScan">🔍 Escanear</button><button id="bCopy">📋 Copiar</button><button id="bWa">💬 WhatsApp</button><button id="bClr">✕</button></div>
+<div id="bar2"><span id="bn"></span><button id="bScan">🔍 Escanear</button><button id="bCopy">📋 Copiar</button><button id="bWa">💬 WhatsApp</button><button id="bRemove">🗑 Quitar de la app</button><button id="bClr">✕</button></div>
 <div id="wsheet"><div class="card2"><b>Enviar por WhatsApp</b><button data-m="text">📝 Texto escaneado</button><button data-m="img">🖼️ Miniatura (imagen)</button><button data-m="both">Ambos: imagen y texto</button><button id="wx" class="ghost">Cancelar</button></div></div>
 <div id="toast"></div>
 <div id="modal" role="dialog" aria-modal="true" aria-labelledby="mt"><div id="mh"><span id="mt"></span><a id="mo" target="_blank" rel="noopener">Abrir</a><button id="mc">Cerrar</button></div><div id="mb"></div></div>
+<div id="sharedModal" role="dialog" aria-modal="true" aria-labelledby="sharedTitle"><div id="mh"><span id="sharedTitle">📚 Biblioteca compartida</span><button id="sharedClose">Cerrar</button></div><div id="mb"><p id="sharedStatus" role="status" aria-live="polite">Cargando archivos compartidos…</p><div id="sharedItems"></div><hr><p>Los archivos de esta biblioteca son públicos. Para añadir archivos o elegir cuáles destacar, actualiza <code>public-files/</code> y <code>shared-files.json</code> en el repositorio.</p></div></div>
 <script>
 const $=id=>document.getElementById(id);
 const TEXT=/\.(txt|md|csv|tsv|json|xml|html?|css|js|ts|jsx|py|java|c|cpp|h|cs|php|rb|go|rs|sh|sql|log|ini|cfg|yml|yaml|srt|vtt|tex|rtf|kt|swift)$/i;
 const MAXB=5*1024*1024;
+const MAXDOCB=20*1024*1024;
 let files=[];
 function normalized(s){
   let value='';
@@ -111,28 +121,123 @@ function hl(orig,terms){
 }
 $('pick').onclick=()=>$('f').click();
 $('pick2').onclick=()=>$('f2').click();
+const libraryLoads=new Map();
+function loadLibrary(name,src){
+  if(window[name])return Promise.resolve(window[name]);
+  if(!libraryLoads.has(name)){
+    const loading=new Promise((resolve,reject)=>{
+      const script=document.createElement('script');
+      script.src=src;
+      script.onload=()=>window[name]?resolve(window[name]):reject(new Error('No se pudo iniciar el lector de archivos.'));
+      script.onerror=()=>reject(new Error('No se pudo descargar el lector de archivos. Revisa tu conexión a internet.'));
+      document.head.appendChild(script);
+    }).catch(error=>{libraryLoads.delete(name);throw error});
+    libraryLoads.set(name,loading);
+  }
+  return libraryLoads.get(name);
+}
+async function pdfLibrary(){
+  const lib=await loadLibrary('pdfjsLib','https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js');
+  lib.GlobalWorkerOptions.workerSrc='https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
+  return lib;
+}
+async function extractPdfText(file){
+  if(file.size>MAXDOCB)throw new Error('El PDF supera el límite de 20 MB.');
+  const lib=await pdfLibrary();
+  const pdf=await lib.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise;
+  const pages=[];
+  const ocrPages=[];
+  try{
+    for(let i=1;i<=pdf.numPages;i++){
+      const page=await pdf.getPage(i),content=await page.getTextContent();
+      const text=content.items.map(item=>item.str||'').join(' ');
+      pages.push(text);
+      if(!text.trim())ocrPages.push(i);
+      page.cleanup();
+    }
+    return {text:pages.join('\n'),textPages:pages,ocrPages,pages:pdf.numPages};
+  }finally{await pdf.destroy()}
+}
+async function extractPptxText(file){
+  if(file.size>MAXDOCB)throw new Error('El archivo supera el límite de 20 MB.');
+  const lib=await loadLibrary('JSZip','https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js');
+  const zip=await lib.loadAsync(await file.arrayBuffer());
+  const slides=Object.keys(zip.files).filter(name=>/^ppt\/slides\/slide\d+\.xml$/.test(name))
+    .sort((a,b)=>Number(a.match(/slide(\d+)/)[1])-Number(b.match(/slide(\d+)/)[1]));
+  const text=[];
+  for(const name of slides){
+    const xml=new DOMParser().parseFromString(await zip.files[name].async('text'),'application/xml');
+    if(xml.querySelector('parsererror'))throw new Error('No se pudo leer una diapositiva.');
+    text.push([...xml.getElementsByTagNameNS('*','t')].map(node=>node.textContent).join(' '));
+  }
+  return text.join('\n');
+}
+async function extractText(x){
+  if(TEXT.test(x.name)){
+    if(x.f.size>MAXB)throw new Error('El archivo de texto supera el límite de 5 MB.');
+    return await x.f.text();
+  }
+  if(x.isPdf){
+    const result=await extractPdfText(x.f);
+    x.pdfTextPages=result.textPages;
+    x.pdfOcrPages=result.ocrPages;
+    x.pdfPages=result.pages;
+    x.needsOcr=x.pdfOcrPages.length>0;
+    return result.text;
+  }
+  if(x.isDocx){
+    if(x.f.size>MAXDOCB)throw new Error('El archivo supera el límite de 20 MB.');
+    const lib=await loadLibrary('mammoth','https://cdn.jsdelivr.net/npm/mammoth@1.9.0/mammoth.browser.min.js');
+    return (await lib.extractRawText({arrayBuffer:await x.f.arrayBuffer()})).value;
+  }
+  if(x.isExcel){
+    if(x.f.size>MAXDOCB)throw new Error('El archivo supera el límite de 20 MB.');
+    const lib=await loadLibrary('XLSX','https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js');
+    const book=lib.read(await x.f.arrayBuffer(),{type:'array'});
+    return book.SheetNames.map(name=>'Hoja: '+name+'\n'+lib.utils.sheet_to_csv(book.Sheets[name])).join('\n\n');
+  }
+  if(x.isPptx)return await extractPptxText(x.f);
+  return null;
+}
 $('f2').onchange=$('f').onchange=async e=>{
   const list=Array.from(e.target.files||[]);
   e.target.value='';
   if(!list.length){$('status').textContent='Tu teléfono no entregó ningún archivo de esa carpeta. Prueba “Elegir archivos sueltos” y selecciona varios a la vez.';return}
   files.forEach(x=>{if(x.u)URL.revokeObjectURL(x.u)});
   if(url){URL.revokeObjectURL(url);url=null}
-  files=list.map(f=>({f,name:f.name,path:f.webkitRelativePath||f.name,nn:norm(f.name),text:null,nt:'',isImg:/\.(jpe?g|png|webp|gif)$/i.test(f.name)&&f.size<=20*1024*1024}));
+  activeFile=null;$('modal').classList.remove('on');
+  files=list.map(f=>({
+    f,name:f.name,path:f.webkitRelativePath||f.name,nn:norm(f.name),text:null,nt:'',
+    isImg:/\.(jpe?g|png|webp|gif)$/i.test(f.name)&&f.size<=MAXDOCB,
+    isPdf:/\.pdf$/i.test(f.name),
+    isDocx:/\.docx$/i.test(f.name),
+    isExcel:/\.(xlsx|xls)$/i.test(f.name),
+    isPptx:/\.pptx$/i.test(f.name)
+  }));
   restore();$('q').disabled=false;$('bar').style.display='block';
-  const todo=files.filter(x=>TEXT.test(x.name)&&x.f.size<=MAXB);
-  let done=0;
+  const todo=files.filter(x=>x.text===null&&(TEXT.test(x.name)||x.isPdf||x.isDocx||x.isExcel||x.isPptx));
+  let done=0,fail=[];
   $('status').textContent='Leyendo '+files.length+' archivos…';
-  for(let i=0;i<todo.length;i+=8){
-    await Promise.all(todo.slice(i,i+8).map(async x=>{
-      try{x.text=await x.f.text();x.nt=norm(x.text)}catch(_){}
+  for(let i=0;i<todo.length;i+=4){
+    await Promise.all(todo.slice(i,i+4).map(async x=>{
+      try{
+        x.text=await extractText(x);
+        if(x.text===null) return;
+        x.nt=norm(x.text);
+      }catch(error){x.readError=error.message||'Error de lectura';fail.push(x.name+': '+x.readError)}
       done++;
     }));
     $('bi').style.width=(done/todo.length*100)+'%';
   }
   $('bar').style.display='none';
-  $('status').textContent=files.length+' archivos listos ('+todo.length+' con texto buscable, '+files.filter(x=>x.isImg).length+' imágenes).';
-  showScan();autoScan();
-  search();
+  const readable=files.filter(x=>x.text!==null).length;
+  const pdfOcr=files.filter(x=>x.isPdf&&x.needsOcr).length;
+  const unsupported=files.filter(x=>!TEXT.test(x.name)&&!x.isImg&&!x.isPdf&&!x.isDocx&&!x.isExcel&&!x.isPptx).length;
+  const summary=files.length+' archivos: '+readable+' con texto leído, '+files.filter(x=>x.isImg).length+' imágenes y '+pdfOcr+' PDF escaneados por OCR pendientes.'+
+    (unsupported?' '+unsupported+' formatos no compatibles.':'')+(fail.length?' Errores: '+fail.slice(0,3).join(' · '):'');
+  showScan();search();
+  if(!$('q').value.trim())$('status').textContent=summary;
+  autoScan();
 };
 const fmt=b=>b<1024?b+' B':b<1048576?(b/1024).toFixed(0)+' KB':(b/1048576).toFixed(1)+' MB';
 function thumb(x){
@@ -187,10 +292,11 @@ function search(){
     res.appendChild(d);
   });
 }
-let url;
+let url,activeFile=null;
 function openFile(x,terms){
   if(url)URL.revokeObjectURL(url);
   url=URL.createObjectURL(x.f);
+  activeFile=x;
   $('mt').textContent=x.name;$('mo').href=url;
   const mb=$('mb');mb.innerHTML='';
   if(x.isImg){mb.innerHTML='<img alt="'+esc(x.name)+'" src="'+url+'">'+(x.text?'<hr>'+hl(x.text,terms):'')}
@@ -200,10 +306,12 @@ function openFile(x,terms){
   const m=mb.querySelector('mark');if(m)m.scrollIntoView({block:'center'});
 }
 let ctl=null,wk=null;
-function pending(){return files.filter(x=>x.isImg&&x.ocr===undefined)}
+function pending(){return files.filter(x=>(x.isImg||(x.isPdf&&x.needsOcr))&&x.ocr===undefined)}
 function showScan(){
-  const n=pending().length;if(!n)return;
-  $('scan').hidden=false;$('scan').textContent='🖼️ Leer texto de '+n+' imagen'+(n>1?'es':'');
+  const n=pending().length;
+  $('scan').hidden=!n;
+  if(!n)return;
+  $('scan').hidden=false;$('scan').textContent='🔍 Escanear '+n+' archivo'+(n>1?'s':'');
 }
 const sel=new Set();let tt;
 function toast(m){const t=$('toast');t.textContent=m;t.style.display='block';clearTimeout(tt);tt=setTimeout(()=>t.style.display='none',4000)}
@@ -261,12 +369,12 @@ function decorate(d,x,terms){
   if(x.desc){
     d.querySelector('.snip')?.remove();
     const r=document.createElement('div');r.className='res';
-    r.innerHTML=x.ocr?'<b>📝 Texto detectado:</b>\n'+hl(x.ocr,terms):'<i>No se detectó texto en esta imagen.</i>';
+    r.innerHTML=x.ocr?'<b>📝 Texto detectado:</b>\n'+hl(x.ocr,terms):'<i>No se detectó texto en este archivo.</i>';
     mid.appendChild(r);
   }
   const a=document.createElement('div');a.className='acts';
   const add=(t,fn)=>{const b=document.createElement('button');b.textContent=t;b.onclick=e=>{e.stopPropagation();fn()};a.appendChild(b)};
-  if(x.isImg&&!x.desc)add('🔍 Escanear',()=>scan([x]));
+  if((x.isImg||(x.isPdf&&x.needsOcr))&&!x.desc)add('🔍 Escanear',()=>scan([x]));
   if(x.desc||x.text)add('📋 Copiar',()=>copy(info(x)));
   add('🌐 Web',()=>web(x));
   if(x.isImg)add('🖼 Imágenes',()=>web(x,true));
@@ -282,9 +390,9 @@ async function getWorker(){
 }
 async function scan(list){
   if(ctl){ctl.stop=true;return}
-  const queue=list.filter(x=>x.isImg&&x.ocr===undefined);
-  if(!queue.length){toast('No hay imágenes por escanear.');return}
-  const total=queue.length;ctl={stop:false};
+  const queue=list.filter(x=>(x.isImg||(x.isPdf&&x.needsOcr))&&x.ocr===undefined);
+  if(!queue.length){toast('No hay archivos pendientes de escaneo.');return}
+  const total=queue.reduce((n,x)=>n+(x.isPdf?x.pdfOcrPages?.length||x.pdfPages||1:1),0);ctl={stop:false,resume:false};
   const btn=$('scan');btn.hidden=false;btn.textContent='⏹ Detener';
   $('bar').style.display='block';$('bi').style.width='0';
   let done=0,fail=0,lastErr='';
@@ -294,19 +402,51 @@ async function scan(list){
     for(const x of queue){
       if(ctl.stop)break;
       try{
-        const r=await w.recognize(x.f);
-        const t=(r.data.text||'').replace(/\n{3,}/g,'\n\n').trim();
+        let t='';
+        if(x.isPdf){
+          const lib=await pdfLibrary();
+          const pdf=await lib.getDocument({data:new Uint8Array(await x.f.arrayBuffer())}).promise;
+          const scanned=[];
+          try{
+            for(const pageNumber of x.pdfOcrPages){
+              if(ctl.stop)break;
+              const page=await pdf.getPage(pageNumber),viewport=page.getViewport({scale:1.5});
+              const canvas=document.createElement('canvas');
+              canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);
+              await page.render({canvasContext:canvas.getContext('2d'),viewport}).promise;
+              const result=await w.recognize(canvas);
+              scanned.push({pageNumber,text:result.data.text||''});
+              canvas.width=0;canvas.height=0;page.cleanup();
+              done++;$('bi').style.width=(done/total*100)+'%';
+              $('status').textContent='Escaneando PDF… '+done+' de '+total+' páginas';
+            }
+          }finally{await pdf.destroy()}
+          if(ctl.stop)continue;
+          scanned.forEach(page=>x.pdfTextPages[page.pageNumber-1]=page.text);
+          t=scanned.map(page=>page.text).join('\n');
+          x.needsOcr=false;
+        }else{
+          const r=await w.recognize(x.f);
+          t=r.data.text||'';
+          done++;$('bi').style.width=(done/total*100)+'%';
+          $('status').textContent='Escaneando… '+done+' de '+total+' archivos';
+        }
+        if(!files.includes(x))continue;
+        t=t.replace(/\n{3,}/g,'\n\n').trim();
         x.ocr=t;x.desc='ocr';x.q=t.replace(/\s+/g,' ').slice(0,100);
-        x.text=t;x.nt=norm(t);save(x);
+        x.text=x.isPdf?x.pdfTextPages.join('\n'):t;x.nt=norm(x.text);
+        if(!x.isPdf)save(x);
       }catch(e){fail++;lastErr=e.message||''}
-      done++;$('bi').style.width=(done/total*100)+'%';$('status').textContent='Escaneando… '+done+' de '+total;
     }
   }catch(e){fail=total;lastErr=e.message||''}
+  const resume=ctl.resume;
   ctl=null;$('bar').style.display='none';
-  $('status').textContent=files.filter(x=>x.desc).length+' imágenes escaneadas'+(fail?' ('+fail+' fallaron: '+lastErr+')':'')+'.';
+  const summary=files.filter(x=>x.desc).length+' archivos escaneados'+(fail?' ('+fail+' fallaron: '+lastErr+')':done<total?' (escaneo detenido)':'')+'.';
   const n=pending().length;
-  if(n)btn.textContent='🖼️ Escanear '+n+' imagen'+(n>1?'es':'')+' pendientes';else btn.hidden=true;
+  if(n)btn.textContent='🔍 Escanear '+n+' archivo'+(n>1?'s':'')+' pendientes';else btn.hidden=true;
   search();
+  if(!$('q').value.trim())$('status').textContent=summary;
+  if(resume)autoScan();
 }
 $('scan').onclick=()=>scan(pending());
 $('selAll').onclick=()=>{const it=[...document.querySelectorAll('#res .item')];const all=it.length&&it.every(d=>sel.has(d._x));it.forEach(d=>{all?sel.delete(d._x):sel.add(d._x);d.querySelector('.sel').checked=!all});bar()};
@@ -314,6 +454,25 @@ $('bScan').onclick=()=>scan([...sel]);
 $('bCopy').onclick=()=>copy([...sel].map(info).join(SEP));
 $('bWa').onclick=()=>wa([...sel]);
 $('bClr').onclick=()=>{sel.clear();bar();search()};
+function removeSelected(){
+  const removed=[...sel];
+  if(!removed.length)return;
+  if(ctl){ctl.stop=true;ctl.resume=true}
+  let cacheError=false;
+  removed.forEach(x=>{
+    if(x.u)URL.revokeObjectURL(x.u);
+    try{localStorage.removeItem(skey(x))}catch(_){cacheError=true}
+  });
+  if(removed.includes(activeFile)){
+    if(url)URL.revokeObjectURL(url);
+    url=null;activeFile=null;$('modal').classList.remove('on');
+  }
+  const removedSet=new Set(removed);
+  files=files.filter(x=>!removedSet.has(x));
+  sel.clear();bar();showScan();search();
+  toast(cacheError?'Se quitaron de la lista, pero no se pudo borrar el OCR guardado.':removed.length+' archivo'+(removed.length>1?'s':'')+' quitado'+(removed.length>1?'s':'')+' de la app.');
+}
+$('bRemove').onclick=removeSelected;
 function autoScan(){setTimeout(()=>{const p=pending();if(p.length)scan(p)},400)}
 document.querySelectorAll('#wsheet [data-m]').forEach(b=>b.onclick=()=>sendWa(b.dataset.m));
 $('wx').onclick=()=>$('wsheet').classList.remove('on');
@@ -323,8 +482,49 @@ document.onkeydown=e=>{
   if(e.key==='Escape'){
     $('modal').classList.remove('on');
     $('wsheet').classList.remove('on');
+    $('sharedModal').classList.remove('on');
   }
 };
+let sharedFiles=[];
+function sharedItem(item,featuredPaths){
+  if(!item||typeof item.path!=='string'||!item.path.startsWith('public-files/'))return null;
+  const root=new URL('./',document.baseURI),url=new URL(item.path,root);
+  if(url.origin!==root.origin||!url.pathname.startsWith(new URL('public-files/',root).pathname))return null;
+  return {
+    path:item.path,url:url.href,
+    title:typeof item.title==='string'&&item.title.trim()?item.title:item.path.split('/').pop(),
+    description:typeof item.description==='string'?item.description:'',
+    featured:featuredPaths.has(item.path)
+  };
+}
+function sharedCard(item){
+  const card=document.createElement('div');card.className='featured';
+  card.innerHTML='<b>'+esc(item.title)+'</b>'+(item.description?'<div class="path">'+esc(item.description)+'</div>':'')+(item.featured?'<span class="tag">Destacado en inicio</span>':'');
+  const link=document.createElement('a');link.href=item.url;link.target='_blank';link.rel='noopener';link.textContent='Abrir archivo';
+  card.appendChild(link);
+  return card;
+}
+async function loadSharedFiles(){
+  try{
+    const response=await fetch(new URL('shared-files.json',document.baseURI),{cache:'no-store'});
+    if(!response.ok)throw new Error('No se pudo cargar la lista de archivos compartidos ('+response.status+').');
+    const manifest=await response.json();
+    if(!Array.isArray(manifest.files)||!Array.isArray(manifest.featured))throw new Error('La lista de archivos compartidos no tiene el formato esperado.');
+    const featuredPaths=new Set(manifest.featured.filter(path=>typeof path==='string'));
+    sharedFiles=manifest.files.map(item=>sharedItem(item,featuredPaths)).filter(Boolean);
+    const featured=sharedFiles.filter(item=>item.featured);
+    $('featuredItems').replaceChildren(...featured.map(sharedCard));
+    $('featuredSection').hidden=featured.length===0;
+    $('sharedItems').replaceChildren(...sharedFiles.map(sharedCard));
+    $('sharedStatus').textContent=sharedFiles.length?sharedFiles.length+' archivo'+(sharedFiles.length===1?'':'s')+' disponible'+(sharedFiles.length===1?'':'s')+'.':'Todavía no hay archivos compartidos.';
+  }catch(error){
+    $('sharedStatus').textContent=error.message||'No se pudo cargar la biblioteca compartida.';
+  }
+}
+$('sharedOpen').onclick=()=>{$('sharedModal').classList.add('on');$('sharedClose').focus()};
+$('sharedClose').onclick=()=>$('sharedModal').classList.remove('on');
+$('sharedModal').onclick=e=>{if(e.target.id==='sharedModal')e.currentTarget.classList.remove('on')};
+loadSharedFiles();
 </script>
 </body>
 </html>
