@@ -1,9 +1,16 @@
 # Buscador de archivos
 
-Aplicación web ligera para buscar archivos por nombre y por el texto que contienen. Todo el contenido se procesa en el navegador; no se suben tus archivos.
+Aplicación web para buscar archivos por nombre y por el texto que contienen. Elige una carpeta o varios archivos: el contenido compatible se extrae automáticamente en tu dispositivo y las imágenes se procesan con OCR.
 
-## Uso
+## Formatos compatibles
 
-Abre `index.html` en un navegador moderno o publícalo en cualquier alojamiento de sitios estáticos. Elige una carpeta (o archivos sueltos) y escribe una palabra para buscar. Puedes buscar dentro de documentos de texto y usar el OCR para leer imágenes.
+- Texto: TXT, MD, CSV, JSON, HTML, código y formatos similares.
+- Imágenes: JPG, PNG, WEBP y GIF, mediante OCR.
+- PDF: extrae texto seleccionable; si el PDF es una imagen escaneada, aplica OCR a sus páginas automáticamente.
+- Office: DOCX, XLS/XLSX y PPTX. Los formatos antiguos DOC y PPT no están soportados.
 
-La primera vez que uses el OCR se necesita conexión a internet para cargar Tesseract.js y los datos de idioma. La búsqueda y la vista previa de archivos se ejecutan localmente.
+Los PDF y documentos Office tienen un límite de 20 MB; los archivos de texto, 5 MB. Se pueden detener los escaneos OCR desde la app.
+
+## Uso y privacidad
+
+Abre `index.html` en un navegador moderno o publícalo en un alojamiento estático. Selecciona los archivos y empieza a buscar. Los documentos se procesan en el navegador y no se suben. La primera carga requiere conexión a internet para descargar las bibliotecas de lectura y OCR desde CDN.
