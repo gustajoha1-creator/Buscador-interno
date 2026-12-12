@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Buscador de archivos (independiente)</title>
+<meta name="theme-color" content="#2a5bd7">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f7f6f3;--card:#fff;--tx:#1d1d1b;--mu:#6b6a65;--ac:#2a5bd7;--acbg:#e8eefc;--bd:#e3e1db;--hl:#ffe58a;color-scheme:light;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#17171a;--card:#222226;--tx:#eeede8;--mu:#a09f98;--ac:#7fa2ff;--acbg:#26304d;--bd:#34343a;--hl:#6b5a14;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#17171a;--card:#222226;--tx:#eeede8;--mu:#a09f98;--ac:#7fa2ff;--acbg:#26304d;--bd:#34343a;--hl:#6b5a14;color-scheme:dark}
+*{box-sizing:border-box}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:640px;margin:0 auto;padding:16px 16px 100px}
+h1{font-size:22px;margin:4px 0 14px}
+button{font:inherit;border:0;border-radius:12px;padding:12px 16px;background:var(--ac);color:#fff;font-weight:600;width:100%}
+.dark button{color:#111}
+@media (prefers-color-scheme:dark){button{color:#111}}
+input[type=search]{width:100%;font:inherit;padding:13px 14px;border-radius:12px;border:1px solid var(--bd);background:var(--card);color:var(--tx);margin-top:12px}
+.opts{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.opts label{display:flex;align-items:center;gap:6px;background:var(--card);border:1px solid var(--bd);border-radius:999px;padding:7px 12px;font-size:14px}
+#status{color:var(--mu);font-size:14px;margin:12px 2px}
+.bar{height:4px;background:var(--bd);border-radius:2px;overflow:hidden;margin-top:8px;display:none}
+.bar i{display:block;height:100%;width:0;background:var(--ac)}
+.item{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:12px;margin-bottom:8px;cursor:pointer}
+.item b{word-break:break-word}
+.path{color:var(--mu);font-size:12.5px;word-break:break-all;margin-top:2px}
+.snip{font-size:14px;margin-top:6px;color:var(--tx);word-break:break-word;white-space:pre-wrap}
+.tag{display:inline-block;font-size:11.5px;background:var(--acbg);color:var(--ac);border-radius:6px;padding:1px 7px;margin-left:6px}
+mark{background:var(--hl);color:inherit;border-radius:3px;padding:0 1px}
+#scan{margin-top:10px;background:var(--acbg);color:var(--ac)}
+hr{border:0;border-top:1px solid var(--bd);margin:12px 0}
+.row{display:flex;gap:10px;align-items:flex-start}.mid{min-width:0;flex:1}
+.th{width:56px;height:56px;border-radius:8px;object-fit:cover;flex:none;background:var(--acbg)}
+.ic{display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--ac)}
+.res{background:var(--acbg);border-radius:8px;padding:8px;margin-top:6px;font-size:14px;word-break:break-word;white-space:pre-wrap}
+.acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.acts button,#bar2 button,.chip{width:auto;padding:7px 10px;font-size:13px;border-radius:10px;background:var(--acbg);color:var(--ac)}
+.sel{width:22px;height:22px;margin-top:4px;flex:none}
+#bar2{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--bd);padding:8px 10px calc(8px + env(safe-area-inset-bottom,0px));display:none;gap:6px;align-items:center;flex-wrap:wrap;z-index:4}
+#bar2.on{display:flex}
+#bn{font-size:14px;font-weight:600;margin-right:auto}
+#toast{position:fixed;left:12px;right:12px;bottom:calc(76px + env(safe-area-inset-bottom,0px));background:#222;color:#fff;border-radius:10px;padding:10px 12px;font-size:14px;display:none;z-index:6}
+#wsheet{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:flex-end;z-index:7}
+#wsheet.on{display:flex}
+.card2{background:var(--card);width:100%;border-radius:16px 16px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:8px}
+.card2 .ghost{background:transparent;color:var(--mu)}
+#modal{position:fixed;inset:0;background:var(--bg);display:none;flex-direction:column;z-index:5;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+#modal.on{display:flex}
+#mh{display:flex;gap:8px;align-items:center;padding:10px 12px;border-bottom:1px solid var(--bd)}
+#mh span{flex:1;font-weight:600;word-break:break-all;font-size:14px}
+#mh button,#mh a{width:auto;padding:8px 12px;font-size:14px}
+#mh a{background:var(--acbg);color:var(--ac);border-radius:12px;text-decoration:none;font-weight:600}
+#mb{flex:1;overflow:auto;padding:12px;white-space:pre-wrap;word-break:break-word;font:13.5px/1.5 ui-monospace,Menlo,monospace}
+#mb img{max-width:100%}
+</style>
+</head>
+<body>
+<main>
+<h1>🔎 Buscador de archivos</h1>
+<button id="pick">📁 Elegir carpeta</button>
+<input id="f" type="file" webkitdirectory multiple hidden>
+<button id="pick2" style="margin-top:8px;background:var(--acbg);color:var(--ac)">📄 Elegir archivos sueltos (alternativa)</button>
+<input id="f2" type="file" multiple hidden>
+<div class="bar" id="bar"><i id="bi"></i></div>
+<button id="scan" hidden></button>
+<div id="status">Elige una carpeta para empezar. Todo se queda en tu teléfono.</div>
+<input id="q" type="search" placeholder="Nombre o palabra a buscar…" disabled autocomplete="off">
+<div class="opts">
+<label><input type="checkbox" id="oName" checked> En el nombre</label>
+<label><input type="checkbox" id="oText" checked> Dentro del texto</label>
+</div>
+<div class="opts"><button class="chip" id="selAll">☑ Seleccionar todos</button></div>
+<div id="res" style="margin-top:12px"></div>
+</main>
+<div id="bar2"><span id="bn"></span><button id="bScan">🔍 Escanear</button><button id="bCopy">📋 Copiar</button><button id="bWa">💬 WhatsApp</button><button id="bClr">✕</button></div>
+<div id="wsheet"><div class="card2"><b>Enviar por WhatsApp</b><button data-m="text">📝 Texto escaneado</button><button data-m="img">🖼️ Miniatura (imagen)</button><button data-m="both">Ambos: imagen y texto</button><button id="wx" class="ghost">Cancelar</button></div></div>
+<div id="toast"></div>
+<div id="modal"><div id="mh"><span id="mt"></span><a id="mo" target="_blank" rel="noopener">Abrir</a><button id="mc">Cerrar</button></div><div id="mb"></div></div>
+<script>
+const $=id=>document.getElementById(id);
+const TEXT=/\.(txt|md|csv|tsv|json|xml|html?|css|js|ts|jsx|py|java|c|cpp|h|cs|php|rb|go|rs|sh|sql|log|ini|cfg|yml|yaml|srt|vtt|tex|rtf|kt|swift)$/i;
+const MAXB=5*1024*1024;
+let files=[];
+const norm=s=>s.split('').map(c=>c.normalize('NFD')[0].toLowerCase()).join('');
+const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function hl(orig,terms){
+  const n=norm(orig),spans=[];
+  terms.forEach(t=>{let i=0;while((i=n.indexOf(t,i))>-1){spans.push([i,i+t.length]);i+=t.length}});
+  spans.sort((a,b)=>a[0]-b[0]);
+  let out='',p=0;
+  for(const [s,e] of spans){if(s<p)continue;out+=esc(orig.slice(p,s))+'<mark>'+esc(orig.slice(s,e))+'</mark>';p=e}
+  return out+esc(orig.slice(p));
+}
+$('pick').onclick=()=>$('f').click();
+$('pick2').onclick=()=>$('f2').click();
+$('f2').onchange=$('f').onchange=async e=>{
+  const list=Array.from(e.target.files||[]);
+  if(!list.length){$('status').textContent='Tu teléfono no entregó ningún archivo de esa carpeta. Prueba “Elegir archivos sueltos” y selecciona varios a la vez.';return}
+  files=list.map(f=>({f,name:f.name,path:f.webkitRelativePath||f.name,nn:norm(f.name),text:null,nt:'',isImg:/\.(jpe?g|png|webp|gif)$/i.test(f.name)&&f.size<=20*1024*1024}));
+  restore();$('q').disabled=false;$('bar').style.display='block';
+  const todo=files.filter(x=>TEXT.test(x.name)&&x.f.size<=MAXB);
+  let done=0;
+  $('status').textContent='Leyendo '+files.length+' archivos…';
+  for(let i=0;i<todo.length;i+=8){
+    await Promise.all(todo.slice(i,i+8).map(async x=>{
+      try{x.text=await x.f.text();x.nt=norm(x.text)}catch(_){}
+      done++;
+    }));
+    $('bi').style.width=(done/todo.length*100)+'%';
+  }
+  $('bar').style.display='none';
+  $('status').textContent=files.length+' archivos listos ('+todo.length+' con texto buscable, '+files.filter(x=>x.isImg).length+' imágenes).';
+  showScan();autoScan();
+  search();
+};
+const fmt=b=>b<1024?b+' B':b<1048576?(b/1024).toFixed(0)+' KB':(b/1048576).toFixed(1)+' MB';
+function thumb(x){
+  if(x.isImg){x.u=x.u||URL.createObjectURL(x.f);return '<img class="th" loading="lazy" src="'+x.u+'">'}
+  const m=x.name.split('.');return '<div class="th ic">'+esc((m.length>1?m.pop():'FILE').slice(0,4).toUpperCase())+'</div>';
+}
+let tm;
+$('q').oninput=()=>{clearTimeout(tm);tm=setTimeout(search,150)};
+$('oName').onchange=$('oText').onchange=search;
+function search(){
+  const q=norm($('q').value.trim());
+  const res=$('res');
+  if(!q){
+    res.innerHTML='';
+    if(!files.length)return;
+    $('status').textContent=files.length+' archivos cargados · '+files.filter(x=>x.text).length+' con texto leído · '+files.filter(x=>x.isImg).length+' imágenes. Toca uno para ver su vista previa.';
+    files.slice(0,100).forEach(x=>{
+      const d=document.createElement('div');d.className='item';
+      const pv=x.text?'<div class="snip">'+esc(x.text.slice(0,140))+'</div>':'';
+      d.innerHTML='<div class="row">'+thumb(x)+'<div class="mid"><b>'+esc(x.name)+'</b><div class="path">'+esc(x.path)+' · '+fmt(x.f.size)+'</div>'+pv+'</div></div>';
+      d.onclick=()=>openFile(x,[]);decorate(d,x,[]);res.appendChild(d);
+    });
+    return;
+  }
+  const terms=q.split(/\s+/).filter(Boolean);
+  const inName=$('oName').checked,inText=$('oText').checked;
+  const hits=[];
+  for(const x of files){
+    let ok=true,nameHit=false,textHit=false,score=0;
+    for(const t of terms){
+      const a=inName&&x.nn.includes(t),b=inText&&x.nt&&x.nt.includes(t);
+      if(!a&&!b){ok=false;break}
+      if(a){nameHit=true;score+=x.nn===q?100:5}
+      if(b){textHit=true;score+=1}
+    }
+    if(ok)hits.push({x,nameHit,textHit,score});
+  }
+  hits.sort((a,b)=>b.score-a.score);
+  $('status').textContent=hits.length?hits.length+' resultado'+(hits.length>1?'s':''):'Sin resultados.';
+  res.innerHTML='';
+  hits.slice(0,200).forEach(h=>{
+    const x=h.x,d=document.createElement('div');d.className='item';
+    let sn='';
+    if(h.textHit){
+      const i=x.nt.indexOf(terms.find(t=>x.nt.includes(t)));
+      const s=Math.max(0,i-50),e=Math.min(x.text.length,i+90);
+      sn='<div class="snip">'+(s>0?'…':'')+hl(x.text.slice(s,e),terms)+(e<x.text.length?'…':'')+'</div>';
+    }
+    d.innerHTML='<div class="row">'+thumb(x)+'<div class="mid"><b>'+hl(x.name,terms)+'</b>'+(h.nameHit?'<span class="tag">nombre</span>':'')+(h.textHit?'<span class="tag">contenido</span>':'')+'<div class="path">'+esc(x.path)+'</div>'+sn+'</div></div>';
+    d.onclick=()=>openFile(x,terms);decorate(d,x,terms);
+    res.appendChild(d);
+  });
+}
+let url;
+function openFile(x,terms){
+  if(url)URL.revokeObjectURL(url);
+  url=URL.createObjectURL(x.f);
+  $('mt').textContent=x.name;$('mo').href=url;
+  const mb=$('mb');mb.innerHTML='';
+  if(x.isImg){mb.innerHTML='<img src="'+url+'">'+(x.text?'<hr>'+hl(x.text,terms):'')}
+  else if(x.text!==null){mb.innerHTML=hl(x.text.slice(0,200000),terms)}
+  else{mb.textContent='No hay vista previa para este tipo de archivo. Toca “Abrir”.'}
+  $('modal').classList.add('on');
+  const m=mb.querySelector('mark');if(m)m.scrollIntoView({block:'center'});
+}
+let ctl=null,wk=null;
+function pending(){return files.filter(x=>x.isImg&&x.ocr===undefined)}
+function showScan(){
+  const n=pending().length;if(!n)return;
+  $('scan').hidden=false;$('scan').textContent='🖼️ Leer texto de '+n+' imagen'+(n>1?'es':'');
+}
+const sel=new Set();let tt;
+function toast(m){const t=$('toast');t.textContent=m;t.style.display='block';clearTimeout(tt);tt=setTimeout(()=>t.style.display='none',4000)}
+function go(u){const a=document.createElement('a');a.href=u;a.target='_blank';a.rel='noopener';document.body.appendChild(a);a.click();a.remove()}
+const info=x=>'📄 '+x.name+(x.ocr?'\n📝 Texto: '+x.ocr:(!x.isImg&&x.text?'\n'+x.text.slice(0,1500):''));
+const SEP='\n\n———\n\n';
+const skey=x=>'sc:'+x.path+x.f.size+x.f.lastModified;
+function save(x){try{localStorage.setItem(skey(x),JSON.stringify({d:x.desc,o:x.ocr,q:x.q}))}catch(_){}}
+function restore(){sel.clear();bar();files.forEach(x=>{if(!x.isImg)return;try{const s=localStorage.getItem(skey(x));if(s){const j=JSON.parse(s);x.desc=j.d;x.ocr=j.o;x.q=j.q||'';x.text=j.o;x.nt=norm(x.text)}}catch(_){}})}
+function bar(){const n=sel.size;$('bar2').classList.toggle('on',n>0);$('bn').textContent=n+' seleccionado'+(n>1?'s':'')}
+async function copy(t){
+  try{await navigator.clipboard.writeText(t);toast('Copiado ✓');return}catch(_){}
+  const ta=document.createElement('textarea');ta.value=t;ta.style.cssText='position:fixed;opacity:0';document.body.appendChild(ta);ta.select();
+  let ok=false;try{ok=document.execCommand('copy')}catch(_){}ta.remove();
+  toast(ok?'Copiado ✓':'No se pudo copiar. Abre el archivo y mantén pulsado el texto.');
+}
+const qOf=x=>(x.q||x.ocr||x.name.replace(/\.[^.]+$/,'')).slice(0,150);
+function web(x,img){go('https://www.google.com/search?'+(img?'tbm=isch&':'')+'q='+encodeURIComponent(qOf(x)))}
+async function small(x){
+  if(x.sm)return x.sm;
+  try{
+    const b=await createImageBitmap(x.f),k=Math.min(1,900/Math.max(b.width,b.height));
+    const c=document.createElement('canvas');c.width=Math.round(b.width*k);c.height=Math.round(b.height*k);
+    c.getContext('2d').drawImage(b,0,0,c.width,c.height);
+    const bl=await new Promise(r=>c.toBlob(r,'image/jpeg',0.82));
+    return x.sm=new File([bl],x.name.replace(/\.[^.]+$/,'')+'.jpg',{type:'image/jpeg'});
+  }catch(_){return x.f}
+}
+async function lens(x){
+  const files=[await small(x)];
+  try{if(navigator.canShare&&navigator.canShare({files})){await navigator.share({files,title:'Buscar con Lens'});return}}catch(e){if(e.name==='AbortError')return}
+  web(x,true);toast('Tu teléfono no permite enviar la imagen a Lens desde aquí. Abrí Google Imágenes con el texto detectado.');
+}
+let wl=[];
+function wa(list){wl=list;$('wsheet').classList.add('on')}
+async function sendWa(mode){
+  $('wsheet').classList.remove('on');
+  const text=wl.filter(x=>x.desc||x.text).map(info).join(SEP);
+  if(mode==='text'){
+    if(!text){toast('Aún no hay texto escaneado.');return}
+    go('https://wa.me/?text='+encodeURIComponent(text.slice(0,3500)));return;
+  }
+  const files=await Promise.all(wl.filter(x=>x.isImg).map(small));
+  if(!files.length){toast('No hay imágenes en la selección.');return}
+  const data=mode==='both'?{files,text}:{files};
+  try{if(navigator.canShare&&navigator.canShare(data)){await navigator.share(data);return}}catch(e){if(e.name==='AbortError')return}
+  toast('Tu teléfono no permite compartir la imagen desde aquí. Prueba con “Texto escaneado”.');
+}
+function decorate(d,x,terms){
+  d._x=x;
+  const mid=d.querySelector('.mid'),row=d.querySelector('.row');
+  const cb=document.createElement('input');cb.type='checkbox';cb.className='sel';cb.checked=sel.has(x);
+  cb.onclick=e=>{e.stopPropagation();cb.checked?sel.add(x):sel.delete(x);bar()};
+  row.prepend(cb);
+  if(x.desc){
+    d.querySelector('.snip')?.remove();
+    const r=document.createElement('div');r.className='res';
+    r.innerHTML=x.ocr?'<b>📝 Texto detectado:</b>\n'+hl(x.ocr,terms):'<i>No se detectó texto en esta imagen.</i>';
+    mid.appendChild(r);
+  }
+  const a=document.createElement('div');a.className='acts';
+  const add=(t,fn)=>{const b=document.createElement('button');b.textContent=t;b.onclick=e=>{e.stopPropagation();fn()};a.appendChild(b)};
+  if(x.isImg&&!x.desc)add('🔍 Escanear',()=>scan([x]));
+  if(x.desc||x.text)add('📋 Copiar',()=>copy(info(x)));
+  add('🌐 Web',()=>web(x));
+  if(x.isImg)add('🖼 Imágenes',()=>web(x,true));
+  if(x.isImg)add('🔎 Lens',()=>lens(x));
+  add('💬 WhatsApp',()=>wa([x]));
+  mid.appendChild(a);
+}
+async function getWorker(){
+  if(wk)return wk;
+  if(!window.Tesseract)throw new Error('No cargó el lector de texto. Revisa tu conexión a internet.');
+  wk=await Tesseract.createWorker('spa+eng');
+  return wk;
+}
+async function scan(list){
+  if(ctl){ctl.stop=true;return}
+  const queue=list.filter(x=>x.isImg&&x.ocr===undefined);
+  if(!queue.length){toast('No hay imágenes por escanear.');return}
+  const total=queue.length;ctl={stop:false};
+  const btn=$('scan');btn.hidden=false;btn.textContent='⏹ Detener';
+  $('bar').style.display='block';$('bi').style.width='0';
+  let done=0,fail=0,lastErr='';
+  try{
+    $('status').textContent='Preparando el lector de texto (la primera vez descarga el idioma)…';
+    const w=await getWorker();
+    for(const x of queue){
+      if(ctl.stop)break;
+      try{
+        const r=await w.recognize(x.f);
+        const t=(r.data.text||'').replace(/\n{3,}/g,'\n\n').trim();
+        x.ocr=t;x.desc='ocr';x.q=t.replace(/\s+/g,' ').slice(0,100);
+        x.text=t;x.nt=norm(t);save(x);
+      }catch(e){fail++;lastErr=e.message||''}
+      done++;$('bi').style.width=(done/total*100)+'%';$('status').textContent='Escaneando… '+done+' de '+total;
+    }
+  }catch(e){fail=total;lastErr=e.message||''}
+  ctl=null;$('bar').style.display='none';
+  $('status').textContent=files.filter(x=>x.desc).length+' imágenes escaneadas'+(fail?' ('+fail+' fallaron: '+lastErr+')':'')+'.';
+  const n=pending().length;
+  if(n)btn.textContent='🖼️ Escanear '+n+' imagen'+(n>1?'es':'')+' pendientes';else btn.hidden=true;
+  search();
+}
+$('scan').onclick=()=>scan(pending());
+$('selAll').onclick=()=>{const it=[...document.querySelectorAll('#res .item')];const all=it.length&&it.every(d=>sel.has(d._x));it.forEach(d=>{all?sel.delete(d._x):sel.add(d._x);d.querySelector('.sel').checked=!all});bar()};
+$('bScan').onclick=()=>scan([...sel]);
+$('bCopy').onclick=()=>copy([...sel].map(info).join(SEP));
+$('bWa').onclick=()=>wa([...sel]);
+$('bClr').onclick=()=>{sel.clear();bar();search()};
+function autoScan(){setTimeout(()=>{const p=pending();if(p.length)scan(p)},400)}
+document.querySelectorAll('#wsheet [data-m]').forEach(b=>b.onclick=()=>sendWa(b.dataset.m));
+$('wx').onclick=()=>$('wsheet').classList.remove('on');
+$('wsheet').onclick=e=>{if(e.target.id==='wsheet')e.currentTarget.classList.remove('on')};
+$('mc').onclick=()=>$('modal').classList.remove('on');
+</script>
+</body>
+</html>
