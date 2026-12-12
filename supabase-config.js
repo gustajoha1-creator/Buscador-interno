@@ -1,0 +1,2 @@
+window.GALLERY_SUPABASE_URL = '';
+window.GALLERY_SUPABASE_ANON_KEY = '';
