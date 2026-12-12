@@ -18,6 +18,7 @@ html{scroll-padding-top:env(safe-area-inset-top,0px)}
 body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 main{max-width:640px;margin:0 auto;padding:16px 16px 100px}
 h1{font-size:22px;margin:4px 0 14px}
+h2{font-size:18px;margin:14px 0 8px}
 button{font:inherit;border:0;border-radius:12px;padding:12px 16px;background:var(--ac);color:#fff;font-weight:600;width:100%}
 .dark button{color:#111}
 @media (prefers-color-scheme:dark){button{color:#111}}
@@ -28,6 +29,11 @@ input[type=search]{width:100%;font:inherit;padding:13px 14px;border-radius:12px;
 .bar{height:4px;background:var(--bd);border-radius:2px;overflow:hidden;margin-top:8px;display:none}
 .bar i{display:block;height:100%;width:0;background:var(--ac)}
 .item{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:12px;margin-bottom:8px;cursor:pointer}
+.featured{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:12px;margin-bottom:8px}
+.featured a{display:inline-block;margin-top:8px;color:var(--ac);font-weight:600}
+#sharedModal{position:fixed;inset:0;background:var(--bg);display:none;flex-direction:column;z-index:8;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+#sharedModal.on{display:flex}
+#sharedItems a{display:inline-block;margin-top:8px}
 .item b{word-break:break-word}
 .path{color:var(--mu);font-size:12.5px;word-break:break-all;margin-top:2px}
 .snip{font-size:14px;margin-top:6px;color:var(--tx);word-break:break-word;white-space:pre-wrap}
@@ -63,6 +69,8 @@ hr{border:0;border-top:1px solid var(--bd);margin:12px 0}
 <body>
 <main>
 <h1>🔎 Buscador de archivos</h1>
+<section id="featuredSection" hidden><h2>📌 Archivos destacados</h2><div id="featuredItems"></div></section>
+<button id="sharedOpen" style="margin-bottom:8px;background:var(--acbg);color:var(--ac)">📚 Biblioteca compartida</button>
 <button id="pick">📁 Elegir carpeta</button>
 <input id="f" type="file" webkitdirectory multiple hidden>
 <button id="pick2" style="margin-top:8px;background:var(--acbg);color:var(--ac)">📄 Elegir archivos sueltos (alternativa)</button>
@@ -82,6 +90,7 @@ hr{border:0;border-top:1px solid var(--bd);margin:12px 0}
 <div id="wsheet"><div class="card2"><b>Enviar por WhatsApp</b><button data-m="text">📝 Texto escaneado</button><button data-m="img">🖼️ Miniatura (imagen)</button><button data-m="both">Ambos: imagen y texto</button><button id="wx" class="ghost">Cancelar</button></div></div>
 <div id="toast"></div>
 <div id="modal" role="dialog" aria-modal="true" aria-labelledby="mt"><div id="mh"><span id="mt"></span><a id="mo" target="_blank" rel="noopener">Abrir</a><button id="mc">Cerrar</button></div><div id="mb"></div></div>
+<div id="sharedModal" role="dialog" aria-modal="true" aria-labelledby="sharedTitle"><div id="mh"><span id="sharedTitle">📚 Biblioteca compartida</span><button id="sharedClose">Cerrar</button></div><div id="mb"><p id="sharedStatus" role="status" aria-live="polite">Cargando archivos compartidos…</p><div id="sharedItems"></div><hr><p>Los archivos de esta biblioteca son públicos. Para añadir archivos o elegir cuáles destacar, actualiza <code>public-files/</code> y <code>shared-files.json</code> en el repositorio.</p></div></div>
 <script>
 const $=id=>document.getElementById(id);
 const TEXT=/\.(txt|md|csv|tsv|json|xml|html?|css|js|ts|jsx|py|java|c|cpp|h|cs|php|rb|go|rs|sh|sql|log|ini|cfg|yml|yaml|srt|vtt|tex|rtf|kt|swift)$/i;
@@ -473,8 +482,49 @@ document.onkeydown=e=>{
   if(e.key==='Escape'){
     $('modal').classList.remove('on');
     $('wsheet').classList.remove('on');
+    $('sharedModal').classList.remove('on');
   }
 };
+let sharedFiles=[];
+function sharedItem(item,featuredPaths){
+  if(!item||typeof item.path!=='string'||!item.path.startsWith('public-files/'))return null;
+  const root=new URL('./',document.baseURI),url=new URL(item.path,root);
+  if(url.origin!==root.origin||!url.pathname.startsWith(new URL('public-files/',root).pathname))return null;
+  return {
+    path:item.path,url:url.href,
+    title:typeof item.title==='string'&&item.title.trim()?item.title:item.path.split('/').pop(),
+    description:typeof item.description==='string'?item.description:'',
+    featured:featuredPaths.has(item.path)
+  };
+}
+function sharedCard(item){
+  const card=document.createElement('div');card.className='featured';
+  card.innerHTML='<b>'+esc(item.title)+'</b>'+(item.description?'<div class="path">'+esc(item.description)+'</div>':'')+(item.featured?'<span class="tag">Destacado en inicio</span>':'');
+  const link=document.createElement('a');link.href=item.url;link.target='_blank';link.rel='noopener';link.textContent='Abrir archivo';
+  card.appendChild(link);
+  return card;
+}
+async function loadSharedFiles(){
+  try{
+    const response=await fetch(new URL('shared-files.json',document.baseURI),{cache:'no-store'});
+    if(!response.ok)throw new Error('No se pudo cargar la lista de archivos compartidos ('+response.status+').');
+    const manifest=await response.json();
+    if(!Array.isArray(manifest.files)||!Array.isArray(manifest.featured))throw new Error('La lista de archivos compartidos no tiene el formato esperado.');
+    const featuredPaths=new Set(manifest.featured.filter(path=>typeof path==='string'));
+    sharedFiles=manifest.files.map(item=>sharedItem(item,featuredPaths)).filter(Boolean);
+    const featured=sharedFiles.filter(item=>item.featured);
+    $('featuredItems').replaceChildren(...featured.map(sharedCard));
+    $('featuredSection').hidden=featured.length===0;
+    $('sharedItems').replaceChildren(...sharedFiles.map(sharedCard));
+    $('sharedStatus').textContent=sharedFiles.length?sharedFiles.length+' archivo'+(sharedFiles.length===1?'':'s')+' disponible'+(sharedFiles.length===1?'':'s')+'.':'Todavía no hay archivos compartidos.';
+  }catch(error){
+    $('sharedStatus').textContent=error.message||'No se pudo cargar la biblioteca compartida.';
+  }
+}
+$('sharedOpen').onclick=()=>{$('sharedModal').classList.add('on');$('sharedClose').focus()};
+$('sharedClose').onclick=()=>$('sharedModal').classList.remove('on');
+$('sharedModal').onclick=e=>{if(e.target.id==='sharedModal')e.currentTarget.classList.remove('on')};
+loadSharedFiles();
 </script>
 </body>
 </html>
