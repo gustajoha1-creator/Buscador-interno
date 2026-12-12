@@ -78,7 +78,7 @@ hr{border:0;border-top:1px solid var(--bd);margin:12px 0}
 <div class="opts"><button class="chip" id="selAll">☑ Seleccionar todos</button></div>
 <div id="res" style="margin-top:12px"></div>
 </main>
-<div id="bar2"><span id="bn"></span><button id="bScan">🔍 Escanear</button><button id="bCopy">📋 Copiar</button><button id="bWa">💬 WhatsApp</button><button id="bClr">✕</button></div>
+<div id="bar2"><span id="bn"></span><button id="bScan">🔍 Escanear</button><button id="bCopy">📋 Copiar</button><button id="bWa">💬 WhatsApp</button><button id="bRemove">🗑 Quitar de la app</button><button id="bClr">✕</button></div>
 <div id="wsheet"><div class="card2"><b>Enviar por WhatsApp</b><button data-m="text">📝 Texto escaneado</button><button data-m="img">🖼️ Miniatura (imagen)</button><button data-m="both">Ambos: imagen y texto</button><button id="wx" class="ghost">Cancelar</button></div></div>
 <div id="toast"></div>
 <div id="modal" role="dialog" aria-modal="true" aria-labelledby="mt"><div id="mh"><span id="mt"></span><a id="mo" target="_blank" rel="noopener">Abrir</a><button id="mc">Cerrar</button></div><div id="mb"></div></div>
@@ -196,6 +196,7 @@ $('f2').onchange=$('f').onchange=async e=>{
   if(!list.length){$('status').textContent='Tu teléfono no entregó ningún archivo de esa carpeta. Prueba “Elegir archivos sueltos” y selecciona varios a la vez.';return}
   files.forEach(x=>{if(x.u)URL.revokeObjectURL(x.u)});
   if(url){URL.revokeObjectURL(url);url=null}
+  activeFile=null;$('modal').classList.remove('on');
   files=list.map(f=>({
     f,name:f.name,path:f.webkitRelativePath||f.name,nn:norm(f.name),text:null,nt:'',
     isImg:/\.(jpe?g|png|webp|gif)$/i.test(f.name)&&f.size<=MAXDOCB,
@@ -282,10 +283,11 @@ function search(){
     res.appendChild(d);
   });
 }
-let url;
+let url,activeFile=null;
 function openFile(x,terms){
   if(url)URL.revokeObjectURL(url);
   url=URL.createObjectURL(x.f);
+  activeFile=x;
   $('mt').textContent=x.name;$('mo').href=url;
   const mb=$('mb');mb.innerHTML='';
   if(x.isImg){mb.innerHTML='<img alt="'+esc(x.name)+'" src="'+url+'">'+(x.text?'<hr>'+hl(x.text,terms):'')}
@@ -381,7 +383,7 @@ async function scan(list){
   if(ctl){ctl.stop=true;return}
   const queue=list.filter(x=>(x.isImg||(x.isPdf&&x.needsOcr))&&x.ocr===undefined);
   if(!queue.length){toast('No hay archivos pendientes de escaneo.');return}
-  const total=queue.reduce((n,x)=>n+(x.isPdf?x.pdfOcrPages?.length||x.pdfPages||1:1),0);ctl={stop:false};
+  const total=queue.reduce((n,x)=>n+(x.isPdf?x.pdfOcrPages?.length||x.pdfPages||1:1),0);ctl={stop:false,resume:false};
   const btn=$('scan');btn.hidden=false;btn.textContent='⏹ Detener';
   $('bar').style.display='block';$('bi').style.width='0';
   let done=0,fail=0,lastErr='';
@@ -420,6 +422,7 @@ async function scan(list){
           done++;$('bi').style.width=(done/total*100)+'%';
           $('status').textContent='Escaneando… '+done+' de '+total+' archivos';
         }
+        if(!files.includes(x))continue;
         t=t.replace(/\n{3,}/g,'\n\n').trim();
         x.ocr=t;x.desc='ocr';x.q=t.replace(/\s+/g,' ').slice(0,100);
         x.text=x.isPdf?x.pdfTextPages.join('\n'):t;x.nt=norm(x.text);
@@ -427,12 +430,14 @@ async function scan(list){
       }catch(e){fail++;lastErr=e.message||''}
     }
   }catch(e){fail=total;lastErr=e.message||''}
+  const resume=ctl.resume;
   ctl=null;$('bar').style.display='none';
   const summary=files.filter(x=>x.desc).length+' archivos escaneados'+(fail?' ('+fail+' fallaron: '+lastErr+')':done<total?' (escaneo detenido)':'')+'.';
   const n=pending().length;
   if(n)btn.textContent='🔍 Escanear '+n+' archivo'+(n>1?'s':'')+' pendientes';else btn.hidden=true;
   search();
   if(!$('q').value.trim())$('status').textContent=summary;
+  if(resume)autoScan();
 }
 $('scan').onclick=()=>scan(pending());
 $('selAll').onclick=()=>{const it=[...document.querySelectorAll('#res .item')];const all=it.length&&it.every(d=>sel.has(d._x));it.forEach(d=>{all?sel.delete(d._x):sel.add(d._x);d.querySelector('.sel').checked=!all});bar()};
@@ -440,6 +445,25 @@ $('bScan').onclick=()=>scan([...sel]);
 $('bCopy').onclick=()=>copy([...sel].map(info).join(SEP));
 $('bWa').onclick=()=>wa([...sel]);
 $('bClr').onclick=()=>{sel.clear();bar();search()};
+function removeSelected(){
+  const removed=[...sel];
+  if(!removed.length)return;
+  if(ctl){ctl.stop=true;ctl.resume=true}
+  let cacheError=false;
+  removed.forEach(x=>{
+    if(x.u)URL.revokeObjectURL(x.u);
+    try{localStorage.removeItem(skey(x))}catch(_){cacheError=true}
+  });
+  if(removed.includes(activeFile)){
+    if(url)URL.revokeObjectURL(url);
+    url=null;activeFile=null;$('modal').classList.remove('on');
+  }
+  const removedSet=new Set(removed);
+  files=files.filter(x=>!removedSet.has(x));
+  sel.clear();bar();showScan();search();
+  toast(cacheError?'Se quitaron de la lista, pero no se pudo borrar el OCR guardado.':removed.length+' archivo'+(removed.length>1?'s':'')+' quitado'+(removed.length>1?'s':'')+' de la app.');
+}
+$('bRemove').onclick=removeSelected;
 function autoScan(){setTimeout(()=>{const p=pending();if(p.length)scan(p)},400)}
 document.querySelectorAll('#wsheet [data-m]').forEach(b=>b.onclick=()=>sendWa(b.dataset.m));
 $('wx').onclick=()=>$('wsheet').classList.remove('on');
