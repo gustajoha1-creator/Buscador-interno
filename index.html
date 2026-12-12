@@ -339,7 +339,7 @@ function toast(m){const t=$('toast');t.textContent=m;t.style.display='block';cle
 function go(u){const a=document.createElement('a');a.href=u;a.target='_blank';a.rel='noopener';document.body.appendChild(a);a.click();a.remove()}
 const info=x=>'📄 '+x.name+(x.ocr?'\n📝 Texto: '+x.ocr:(!x.isImg&&x.text?'\n'+x.text.slice(0,1500):''));
 const SEP='\n\n———\n\n';
-const skey=x=>'sc:'+x.path+x.f.size+x.f.lastModified;
+const skey=x=>'sc:v2:'+x.path+x.f.size+x.f.lastModified;
 function save(x){try{localStorage.setItem(skey(x),JSON.stringify({d:x.desc,o:x.ocr,q:x.q}))}catch(_){}}
 function restore(){sel.clear();bar();files.forEach(x=>{if(!x.isImg)return;try{const s=localStorage.getItem(skey(x));if(s){const j=JSON.parse(s);x.desc=j.d;x.ocr=j.o;x.q=j.q||'';x.text=j.o;x.nt=norm(x.text)}}catch(_){}})}
 function bar(){const n=sel.size;$('bar2').classList.toggle('on',n>0);$('bn').textContent=n+' seleccionado'+(n>1?'s':'')}
@@ -407,7 +407,52 @@ async function getWorker(){
   if(wk)return wk;
   if(!window.Tesseract)throw new Error('No cargó el lector de texto. Revisa tu conexión a internet.');
   wk=await Tesseract.createWorker('spa+eng');
+  await wk.setParameters({
+    preserve_interword_spaces:'1',
+    tessedit_pageseg_mode:'3',
+    user_defined_dpi:'300'
+  });
   return wk;
+}
+function enhanceForOCR(source){
+  const width=source.width,height=source.height,maxPixels=5760000;
+  const scale=Math.min(2.5,2400/Math.max(width,height),Math.sqrt(maxPixels/(width*height)));
+  const canvas=document.createElement('canvas');
+  canvas.width=Math.max(1,Math.round(width*scale));
+  canvas.height=Math.max(1,Math.round(height*scale));
+  const ctx=canvas.getContext('2d',{willReadFrequently:true});
+  ctx.drawImage(source,0,0,canvas.width,canvas.height);
+  const image=ctx.getImageData(0,0,canvas.width,canvas.height),histogram=new Uint32Array(256);
+  for(let i=0;i<image.data.length;i+=4){
+    const gray=Math.round(image.data[i]*.299+image.data[i+1]*.587+image.data[i+2]*.114);
+    image.data[i]=image.data[i+1]=image.data[i+2]=gray;
+    histogram[gray]++;
+  }
+  const pixels=image.data.length/4,lowTarget=pixels*.01,highTarget=pixels*.99;
+  let count=0,low=0,high=255;
+  for(let i=0;i<256;i++){count+=histogram[i];if(count>=lowTarget){low=i;break}}
+  count=0;
+  for(let i=255;i>=0;i--){count+=histogram[i];if(count>=pixels-highTarget){high=i;break}}
+  if(high>low){
+    const contrast=255/(high-low);
+    for(let i=0;i<image.data.length;i+=4){
+      const value=Math.max(0,Math.min(255,(image.data[i]-low)*contrast));
+      image.data[i]=image.data[i+1]=image.data[i+2]=value;
+    }
+  }
+  ctx.putImageData(image,0,0);
+  return canvas;
+}
+async function recognizeClear(w,source){
+  const enhanced=await w.recognize(enhanceForOCR(source));
+  if((enhanced.data.confidence||0)>=78)return enhanced;
+  const original=await w.recognize(source);
+  return (original.data.confidence||0)>(enhanced.data.confidence||0)?original:enhanced;
+}
+async function recognizeImageFile(w,file){
+  const image=await createImageBitmap(file);
+  try{return await recognizeClear(w,image)}
+  finally{image.close()}
 }
 async function scan(list){
   if(ctl){ctl.stop=true;return}
@@ -431,11 +476,11 @@ async function scan(list){
           try{
             for(const pageNumber of x.pdfOcrPages){
               if(ctl.stop)break;
-              const page=await pdf.getPage(pageNumber),viewport=page.getViewport({scale:1.5});
+              const page=await pdf.getPage(pageNumber),viewport=page.getViewport({scale:2});
               const canvas=document.createElement('canvas');
               canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);
               await page.render({canvasContext:canvas.getContext('2d'),viewport}).promise;
-              const result=await w.recognize(canvas);
+              const result=await recognizeClear(w,canvas);
               scanned.push({pageNumber,text:result.data.text||''});
               canvas.width=0;canvas.height=0;page.cleanup();
               done++;$('bi').style.width=(done/total*100)+'%';
@@ -447,7 +492,7 @@ async function scan(list){
           t=scanned.map(page=>page.text).join('\n');
           x.needsOcr=false;
         }else{
-          const r=await w.recognize(x.f);
+          const r=await recognizeImageFile(w,x.f);
           t=r.data.text||'';
           done++;$('bi').style.width=(done/total*100)+'%';
           $('status').textContent='Escaneando… '+done+' de '+total+' archivos';
