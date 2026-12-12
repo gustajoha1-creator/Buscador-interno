@@ -13,13 +13,25 @@ Los PDF y documentos Office tienen un límite de 20 MB; los archivos de texto, 5
 
 ## Uso y privacidad
 
-Abre `index.html` en un navegador moderno o publícalo en un alojamiento estático. Selecciona los archivos y empieza a buscar. La barra de selección múltiple permite quitar elementos de la app; esto no borra los originales del dispositivo. Los documentos se procesan en el navegador y no se suben. La primera carga requiere conexión a internet para descargar las bibliotecas de lectura y OCR desde CDN.
+Abre `index.html` en un navegador moderno o publícalo en un alojamiento estático. Selecciona los archivos y empieza a buscar. La barra de selección múltiple permite quitar elementos de la app; esto no borra los originales del dispositivo. Los archivos que eliges para buscar se procesan en el navegador y no se suben. Solo se publican los archivos que selecciones explícitamente con el botón de la galería. La primera carga requiere conexión a internet para descargar las bibliotecas de lectura y OCR desde CDN.
 
 ## Biblioteca compartida
 
-GitHub Pages no permite que la app guarde subidas. Para compartir archivos, súbelos manualmente a `public-files/` en la rama `gh-pages` y edita `shared-files.json` en esa misma rama. Los archivos que incluyas allí serán públicos para cualquier persona.
+La galería acepta documentos subidos desde el botón **Subir archivo a la galería**. Los archivos cargados intencionalmente se almacenan en un bucket público de Supabase y cualquiera con acceso al sitio puede verlos. Los archivos elegidos para la búsqueda local siguen procesándose en el navegador.
 
-Ejemplo de `shared-files.json`:
+### Configuración inicial de Supabase
+
+1. Crea un proyecto en Supabase y copia su **Project URL** y su clave **anon/public** (no uses la `service_role`).
+2. En `supabase-config.js`, pega esos dos valores en `GALLERY_SUPABASE_URL` y `GALLERY_SUPABASE_ANON_KEY`.
+3. En **Authentication → Users**, crea el usuario del administrador con su correo confirmado y una contraseña. Desactiva los registros públicos en los ajustes de autenticación.
+4. Abre **SQL Editor**, pega el contenido de `supabase-gallery-setup.sql`, cambia `ADMIN_EMAIL@example.com` por el correo del administrador y ejecuta el script. Esto crea el bucket público y limita las subidas y eliminaciones a ese correo; la lectura es pública.
+5. Publica los cambios de la aplicación.
+
+Para subir: abre **Biblioteca compartida → Subir archivo a la galería**, inicia sesión con la cuenta autorizada y elige el archivo. La sesión queda guardada en ese dispositivo. Se aceptan PDF, DOCX, XLS/XLSX, PPTX, imágenes, TXT y CSV de hasta 20 MB.
+
+El archivo de configuración solo contiene URL y clave pública de Supabase. Nunca pegues una clave `service_role` en la web. Las políticas SQL son las que protegen las subidas; no las elimines.
+
+La lista `shared-files.json` sigue permitiendo conservar archivos destacados publicados manualmente en `public-files/`. Ejemplo:
 
 ```json
 {
