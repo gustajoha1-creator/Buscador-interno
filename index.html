@@ -2,7 +2,8 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<title>Buscador de archivos (independiente)</title>
+<title>Buscador de archivos</title>
+<meta name="description" content="Busca archivos por nombre o por el texto que contienen, directamente en tu dispositivo.">
 <meta name="theme-color" content="#2a5bd7">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
@@ -68,7 +69,7 @@ hr{border:0;border-top:1px solid var(--bd);margin:12px 0}
 <input id="f2" type="file" multiple hidden>
 <div class="bar" id="bar"><i id="bi"></i></div>
 <button id="scan" hidden></button>
-<div id="status">Elige una carpeta para empezar. Todo se queda en tu teléfono.</div>
+<div id="status" role="status" aria-live="polite">Elige una carpeta para empezar. Todo se queda en tu teléfono.</div>
 <input id="q" type="search" placeholder="Nombre o palabra a buscar…" disabled autocomplete="off">
 <div class="opts">
 <label><input type="checkbox" id="oName" checked> En el nombre</label>
@@ -80,17 +81,29 @@ hr{border:0;border-top:1px solid var(--bd);margin:12px 0}
 <div id="bar2"><span id="bn"></span><button id="bScan">🔍 Escanear</button><button id="bCopy">📋 Copiar</button><button id="bWa">💬 WhatsApp</button><button id="bClr">✕</button></div>
 <div id="wsheet"><div class="card2"><b>Enviar por WhatsApp</b><button data-m="text">📝 Texto escaneado</button><button data-m="img">🖼️ Miniatura (imagen)</button><button data-m="both">Ambos: imagen y texto</button><button id="wx" class="ghost">Cancelar</button></div></div>
 <div id="toast"></div>
-<div id="modal"><div id="mh"><span id="mt"></span><a id="mo" target="_blank" rel="noopener">Abrir</a><button id="mc">Cerrar</button></div><div id="mb"></div></div>
+<div id="modal" role="dialog" aria-modal="true" aria-labelledby="mt"><div id="mh"><span id="mt"></span><a id="mo" target="_blank" rel="noopener">Abrir</a><button id="mc">Cerrar</button></div><div id="mb"></div></div>
 <script>
 const $=id=>document.getElementById(id);
 const TEXT=/\.(txt|md|csv|tsv|json|xml|html?|css|js|ts|jsx|py|java|c|cpp|h|cs|php|rb|go|rs|sh|sql|log|ini|cfg|yml|yaml|srt|vtt|tex|rtf|kt|swift)$/i;
 const MAXB=5*1024*1024;
 let files=[];
-const norm=s=>s.split('').map(c=>c.normalize('NFD')[0].toLowerCase()).join('');
+function normalized(s){
+  let value='';
+  const starts=[],ends=[];
+  for(let i=0;i<s.length;){
+    const c=String.fromCodePoint(s.codePointAt(i)),end=i+c.length;
+    const part=c.normalize('NFD')[0].toLowerCase();
+    value+=part;
+    for(let j=0;j<part.length;j++){starts.push(i);ends.push(end)}
+    i=end;
+  }
+  return {value,starts,ends};
+}
+const norm=s=>normalized(s).value;
 const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function hl(orig,terms){
-  const n=norm(orig),spans=[];
-  terms.forEach(t=>{let i=0;while((i=n.indexOf(t,i))>-1){spans.push([i,i+t.length]);i+=t.length}});
+  const {value:n,starts,ends}=normalized(orig),spans=[];
+  terms.forEach(t=>{let i=0;while((i=n.indexOf(t,i))>-1){spans.push([starts[i],ends[i+t.length-1]]);i+=t.length}});
   spans.sort((a,b)=>a[0]-b[0]);
   let out='',p=0;
   for(const [s,e] of spans){if(s<p)continue;out+=esc(orig.slice(p,s))+'<mark>'+esc(orig.slice(s,e))+'</mark>';p=e}
@@ -100,7 +113,10 @@ $('pick').onclick=()=>$('f').click();
 $('pick2').onclick=()=>$('f2').click();
 $('f2').onchange=$('f').onchange=async e=>{
   const list=Array.from(e.target.files||[]);
+  e.target.value='';
   if(!list.length){$('status').textContent='Tu teléfono no entregó ningún archivo de esa carpeta. Prueba “Elegir archivos sueltos” y selecciona varios a la vez.';return}
+  files.forEach(x=>{if(x.u)URL.revokeObjectURL(x.u)});
+  if(url){URL.revokeObjectURL(url);url=null}
   files=list.map(f=>({f,name:f.name,path:f.webkitRelativePath||f.name,nn:norm(f.name),text:null,nt:'',isImg:/\.(jpe?g|png|webp|gif)$/i.test(f.name)&&f.size<=20*1024*1024}));
   restore();$('q').disabled=false;$('bar').style.display='block';
   const todo=files.filter(x=>TEXT.test(x.name)&&x.f.size<=MAXB);
@@ -120,7 +136,7 @@ $('f2').onchange=$('f').onchange=async e=>{
 };
 const fmt=b=>b<1024?b+' B':b<1048576?(b/1024).toFixed(0)+' KB':(b/1048576).toFixed(1)+' MB';
 function thumb(x){
-  if(x.isImg){x.u=x.u||URL.createObjectURL(x.f);return '<img class="th" loading="lazy" src="'+x.u+'">'}
+  if(x.isImg){x.u=x.u||URL.createObjectURL(x.f);return '<img class="th" loading="lazy" alt="" src="'+x.u+'">'}
   const m=x.name.split('.');return '<div class="th ic">'+esc((m.length>1?m.pop():'FILE').slice(0,4).toUpperCase())+'</div>';
 }
 let tm;
@@ -161,7 +177,8 @@ function search(){
     const x=h.x,d=document.createElement('div');d.className='item';
     let sn='';
     if(h.textHit){
-      const i=x.nt.indexOf(terms.find(t=>x.nt.includes(t)));
+      const term=terms.find(t=>x.nt.includes(t));
+      const i=normalized(x.text).starts[x.nt.indexOf(term)]||0;
       const s=Math.max(0,i-50),e=Math.min(x.text.length,i+90);
       sn='<div class="snip">'+(s>0?'…':'')+hl(x.text.slice(s,e),terms)+(e<x.text.length?'…':'')+'</div>';
     }
@@ -176,7 +193,7 @@ function openFile(x,terms){
   url=URL.createObjectURL(x.f);
   $('mt').textContent=x.name;$('mo').href=url;
   const mb=$('mb');mb.innerHTML='';
-  if(x.isImg){mb.innerHTML='<img src="'+url+'">'+(x.text?'<hr>'+hl(x.text,terms):'')}
+  if(x.isImg){mb.innerHTML='<img alt="'+esc(x.name)+'" src="'+url+'">'+(x.text?'<hr>'+hl(x.text,terms):'')}
   else if(x.text!==null){mb.innerHTML=hl(x.text.slice(0,200000),terms)}
   else{mb.textContent='No hay vista previa para este tipo de archivo. Toca “Abrir”.'}
   $('modal').classList.add('on');
@@ -302,6 +319,12 @@ document.querySelectorAll('#wsheet [data-m]').forEach(b=>b.onclick=()=>sendWa(b.
 $('wx').onclick=()=>$('wsheet').classList.remove('on');
 $('wsheet').onclick=e=>{if(e.target.id==='wsheet')e.currentTarget.classList.remove('on')};
 $('mc').onclick=()=>$('modal').classList.remove('on');
+document.onkeydown=e=>{
+  if(e.key==='Escape'){
+    $('modal').classList.remove('on');
+    $('wsheet').classList.remove('on');
+  }
+};
 </script>
 </body>
 </html>
