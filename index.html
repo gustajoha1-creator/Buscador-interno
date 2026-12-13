@@ -37,7 +37,7 @@ input[type=search]{width:100%;font:inherit;padding:13px 14px;border-radius:12px;
 #sharedModal.on{display:flex}
 #sharedItems a{display:inline-block;margin-top:8px}
 .gallery-form{display:grid;gap:8px;margin:12px 0}
-.gallery-form input{font:inherit;padding:10px;border:1px solid var(--bd);border-radius:10px;background:var(--card);color:var(--tx)}
+.gallery-form input,.gallery-form textarea{font:inherit;padding:10px;border:1px solid var(--bd);border-radius:10px;background:var(--card);color:var(--tx)}
 .gallery-form button{width:auto;justify-self:start}
 .gallery-auth{font-size:14px;color:var(--mu)}
 .item b{word-break:break-word}
@@ -99,7 +99,16 @@ hr{border:0;border-top:1px solid var(--bd);margin:12px 0}
 <div id="sharedModal" role="dialog" aria-modal="true" aria-labelledby="sharedTitle"><div id="mh"><span id="sharedTitle">📚 Biblioteca compartida</span><button id="sharedClose">Cerrar</button></div><div id="mb">
 <p id="sharedStatus" role="status" aria-live="polite">Cargando archivos compartidos…</p>
 <button id="galleryUpload" type="button">⬆️ Subir archivo a la galería</button>
-<input id="galleryFile" type="file" accept=".pdf,.docx,.xls,.xlsx,.pptx,.jpg,.jpeg,.png,.webp,.gif,.txt,.csv" hidden>
+<form id="galleryUploadForm" class="gallery-form" hidden>
+  <label for="galleryFile">Archivo</label>
+  <input id="galleryFile" type="file" accept=".pdf,.docx,.xls,.xlsx,.pptx,.jpg,.jpeg,.png,.webp,.gif,.txt,.csv" required>
+  <label for="galleryTitle">Nombre para mostrar</label>
+  <input id="galleryTitle" type="text" maxlength="120" required>
+  <label for="galleryDescription">Descripción</label>
+  <textarea id="galleryDescription" rows="3" maxlength="500" placeholder="Descripción opcional"></textarea>
+  <button id="galleryPublish" type="submit">Publicar en la galería</button>
+  <button id="galleryCancel" type="button" style="background:var(--acbg);color:var(--ac)">Cancelar</button>
+</form>
 <form id="galleryLogin" class="gallery-form" hidden>
   <label for="galleryEmail">Correo autorizado para subir</label>
   <input id="galleryEmail" type="email" autocomplete="email" required placeholder="tu-correo@ejemplo.com">
@@ -563,6 +572,7 @@ const GALLERY_TYPES={
   txt:'text/plain',csv:'text/csv'
 };
 let galleryClient=null;
+let galleryCanEdit=false;
 function getGalleryClient(){
   const projectUrl=window.GALLERY_SUPABASE_URL,anonKey=window.GALLERY_SUPABASE_ANON_KEY;
   if(!projectUrl||!anonKey)return null;
@@ -570,10 +580,13 @@ function getGalleryClient(){
   if(!galleryClient){
     galleryClient=window.supabase.createClient(projectUrl,anonKey);
     galleryClient.auth.onAuthStateChange((_event,session)=>{
+      galleryCanEdit=!!session;
       $('galleryLogin').hidden=!!session;
       $('gallerySession').hidden=!session;
       $('gallerySession').textContent=session?'Sesión de subida iniciada para '+(session.user.email||'tu cuenta')+'.':'';
       $('gallerySignOut').hidden=!session;
+      if(!session)$('galleryUploadForm').hidden=true;
+      renderSharedFiles();
     });
   }
   return galleryClient;
@@ -591,14 +604,44 @@ function sharedItem(item,featuredPaths){
 }
 function sharedCard(item){
   const card=document.createElement('div');card.className='featured';
-  card.innerHTML='<b>'+esc(item.title)+'</b>'+(item.description?'<div class="path">'+esc(item.description)+'</div>':'')+(item.featured?'<span class="tag">Destacado en inicio</span>':'');
-  if(/\.(jpe?g|png|webp|gif)$/i.test(item.title)){
+  const title=document.createElement('b');title.textContent=item.title;card.appendChild(title);
+  if(item.description){const description=document.createElement('div');description.className='path';description.textContent=item.description;card.appendChild(description)}
+  if(item.size){const size=document.createElement('div');size.className='path';size.textContent=item.size;card.appendChild(size)}
+  if(item.featured){const tag=document.createElement('span');tag.className='tag';tag.textContent='Destacado en inicio';card.appendChild(tag)}
+  if(/\.(jpe?g|png|webp|gif)$/i.test(item.storagePath||item.title)){
     const image=document.createElement('img');image.src=item.url;image.alt=item.title;image.loading='lazy';image.style.cssText='display:block;max-width:100%;max-height:240px;margin-top:8px;border-radius:8px';
     card.appendChild(image);
   }
   const link=document.createElement('a');link.href=item.url;link.target='_blank';link.rel='noopener';link.textContent='Abrir archivo';
   card.appendChild(link);
+  if(item.storagePath&&galleryCanEdit){
+    const edit=document.createElement('button');edit.type='button';edit.textContent='Editar nombre y descripción';edit.style.cssText='width:auto;display:block;margin-top:8px;background:var(--acbg);color:var(--ac)';
+    edit.onclick=()=>editGalleryMetadata(item,card);
+    card.appendChild(edit);
+  }
   return card;
+}
+function editGalleryMetadata(item,card){
+  const form=document.createElement('form');form.className='gallery-form';
+  const nameLabel=document.createElement('label');nameLabel.textContent='Nombre para mostrar';
+  const name=document.createElement('input');name.type='text';name.maxLength=120;name.required=true;name.value=item.title;
+  const descriptionLabel=document.createElement('label');descriptionLabel.textContent='Descripción';
+  const description=document.createElement('textarea');description.rows=3;description.maxLength=500;description.value=item.description;
+  const status=document.createElement('span');status.className='gallery-auth';status.setAttribute('role','status');
+  const save=document.createElement('button');save.type='submit';save.textContent='Guardar cambios';
+  const cancel=document.createElement('button');cancel.type='button';cancel.textContent='Cancelar';cancel.style.cssText='background:var(--acbg);color:var(--ac)';
+  cancel.onclick=()=>form.remove();
+  form.append(nameLabel,name,descriptionLabel,description,save,cancel,status);
+  card.appendChild(form);
+  form.onsubmit=async event=>{
+    event.preventDefault();save.disabled=true;status.textContent='Guardando…';
+    try{
+      const client=getGalleryClient();
+      const {error}=await client.from('gallery_metadata').upsert({path:item.storagePath,title:name.value.trim(),description:description.value.trim()},{onConflict:'path'});
+      if(error)throw error;
+      await loadSharedFiles();
+    }catch(error){status.textContent=error.message||'No se pudieron guardar los cambios.';save.disabled=false}
+  };
 }
 function renderSharedFiles(extraMessage=''){
   const featured=sharedFiles.filter(item=>item.featured);
@@ -624,10 +667,18 @@ async function loadSharedFiles(){
     if(client){
       const {data,error}=await client.storage.from(GALLERY_BUCKET).list('',{limit:1000,sortBy:{column:'created_at',order:'desc'}});
       if(error)throw error;
+      const objects=(data||[]).filter(file=>file.id&&file.name);
+      let metadataByPath=new Map();
+      if(objects.length){
+        const {data:metadata,error:metadataError}=await client.from('gallery_metadata').select('path,title,description').in('path',objects.map(file=>file.name));
+        if(metadataError)messages.push('Para guardar nombres y descripciones ejecuta supabase-gallery-metadata.sql en Supabase.');
+        else metadataByPath=new Map((metadata||[]).map(item=>[item.path,item]));
+      }
       const remote=(data||[]).filter(file=>file.id&&file.name).map(file=>{
         const {data:publicData}=client.storage.from(GALLERY_BUCKET).getPublicUrl(file.name);
-        const title=file.name.replace(/^[a-f0-9-]{36}-/i,'');
-        return {path:'supabase:'+file.name,url:publicData.publicUrl,title,description:fmt(file.metadata?.size||0),featured:false};
+        const metadata=metadataByPath.get(file.name);
+        const title=metadata?.title||file.name.replace(/^[a-f0-9-]{36}-/i,'');
+        return {path:'supabase:'+file.name,storagePath:file.name,url:publicData.publicUrl,title,description:metadata?.description||'',size:fmt(file.metadata?.size||0),featured:false};
       });
       sharedFiles=[...remote,...sharedFiles];
     }else messages.push('La subida requiere configurar Supabase una sola vez; consulta “Biblioteca compartida” en el README.');
@@ -645,8 +696,10 @@ $('galleryUpload').onclick=async()=>{
     if(!client){$('sharedStatus').textContent='La subida todavía no está configurada. Sigue los pasos de Supabase en el README del repositorio.';return}
     const {data:{session},error}=await client.auth.getSession();
     if(error)throw error;
+    galleryCanEdit=!!session;
     if(!session){showGalleryLogin();return}
-    $('galleryFile').click();
+    $('galleryUploadForm').hidden=false;
+    $('galleryFile').focus();
   }catch(error){$('sharedStatus').textContent=error.message||'No se pudo iniciar la subida.'}
 };
 $('galleryLogin').onsubmit=async event=>{
@@ -658,13 +711,18 @@ $('galleryLogin').onsubmit=async event=>{
     const password=$('galleryPassword').value;
     const {error}=await client.auth.signInWithPassword({email,password});
     if(error)throw error;
-    $('sharedStatus').textContent='Sesión iniciada. Vuelve a tocar “Subir archivo a la galería” para elegir el archivo.';
+    $('sharedStatus').textContent='Sesión iniciada. Pulsa “Subir archivo a la galería” para continuar.';
   }catch(error){$('sharedStatus').textContent=error.message||'No se pudo iniciar sesión.'}
 };
-$('galleryFile').onchange=async()=>{
+$('galleryFile').onchange=()=>{
   const file=$('galleryFile').files?.[0];
-  $('galleryFile').value='';
   if(!file)return;
+  $('galleryTitle').value=file.name;
+};
+$('galleryUploadForm').onsubmit=async event=>{
+  event.preventDefault();
+  const file=$('galleryFile').files?.[0];
+  if(!file){$('sharedStatus').textContent='Elige un archivo primero.';return}
   if(file.size>MAX_GALLERY_BYTES){$('sharedStatus').textContent='El archivo supera el límite de 20 MB.';return}
   try{
     const extension=file.name.split('.').pop().toLowerCase(),contentType=GALLERY_TYPES[extension];
@@ -676,16 +734,28 @@ $('galleryFile').onchange=async()=>{
     if(!session){showGalleryLogin();return}
     const safeName=file.name.normalize('NFKC').replace(/[^a-zA-Z0-9._-]+/g,'_').replace(/^\.+/,'').slice(-120);
     if(!safeName)throw new Error('El nombre del archivo no es válido.');
+    const title=$('galleryTitle').value.trim(),description=$('galleryDescription').value.trim();
+    if(!title)throw new Error('Escribe un nombre para mostrar.');
     if(!crypto.randomUUID)throw new Error('Este navegador no permite generar un identificador seguro para la subida.');
-    $('galleryUpload').disabled=true;
+    $('galleryPublish').disabled=true;
     $('sharedStatus').textContent='Subiendo '+file.name+'…';
-    const {error}=await client.storage.from(GALLERY_BUCKET).upload(crypto.randomUUID()+'-'+safeName,file,{cacheControl:'3600',upsert:false,contentType});
+    const path=crypto.randomUUID()+'-'+safeName;
+    const {error}=await client.storage.from(GALLERY_BUCKET).upload(path,file,{cacheControl:'3600',upsert:false,contentType});
     if(error)throw error;
+    const {error:metadataError}=await client.from('gallery_metadata').upsert({path,title,description},{onConflict:'path'});
+    if(metadataError){
+      const {error:cleanupError}=await client.storage.from(GALLERY_BUCKET).remove([path]);
+      if(cleanupError)throw new Error('El archivo se subió, pero no se guardaron sus datos y no se pudo retirar automáticamente. '+metadataError.message+' '+cleanupError.message);
+      throw metadataError;
+    }
+    $('galleryUploadForm').reset();
+    $('galleryUploadForm').hidden=true;
     $('sharedStatus').textContent='Archivo publicado en la galería.';
     await loadSharedFiles();
   }catch(error){$('sharedStatus').textContent=error.message||'No se pudo subir el archivo.'}
-  finally{$('galleryUpload').disabled=false}
+  finally{$('galleryPublish').disabled=false}
 };
+$('galleryCancel').onclick=()=>{$('galleryUploadForm').reset();$('galleryUploadForm').hidden=true};
 $('gallerySignOut').onclick=async()=>{
   try{const client=getGalleryClient();if(client){const {error}=await client.auth.signOut();if(error)throw error}toast('Sesión de subida cerrada.')}
   catch(error){$('sharedStatus').textContent=error.message||'No se pudo cerrar la sesión.'}
