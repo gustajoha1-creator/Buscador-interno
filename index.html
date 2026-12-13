@@ -33,6 +33,12 @@ input[type=search]{width:100%;font:inherit;padding:13px 14px;border-radius:12px;
 .item{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:12px;margin-bottom:8px;cursor:pointer}
 .featured{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:12px;margin-bottom:8px}
 .featured a{display:inline-block;margin-top:8px;color:var(--ac);font-weight:600}
+.featured-carousel{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center}
+.featured-carousel>button,.featured-controls button{width:auto;padding:8px 12px;background:var(--acbg);color:var(--ac)}
+#featuredItems{display:flex;min-width:0;overflow-x:auto;scroll-snap-type:x mandatory;overscroll-behavior-x:contain;scrollbar-width:thin}
+#featuredItems>.featured{flex:0 0 100%;min-width:0;margin:0;scroll-snap-align:center}
+.featured-controls{display:flex;justify-content:center;align-items:center;gap:12px;margin-top:8px}
+.featured-controls span{font-size:13px;color:var(--mu)}
 #sharedModal{position:fixed;inset:0;background:var(--bg);display:none;flex-direction:column;z-index:8;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 #sharedModal.on{display:flex}
 #sharedItems a{display:inline-block;margin-top:8px}
@@ -75,7 +81,18 @@ hr{border:0;border-top:1px solid var(--bd);margin:12px 0}
 <body>
 <main>
 <h1>🔎 Buscador de archivos</h1>
-<section id="featuredSection" hidden><h2>📌 Archivos destacados</h2><div id="featuredItems"></div></section>
+<section id="featuredSection" hidden>
+  <h2>📌 Archivos destacados</h2>
+  <div id="featuredCarousel" class="featured-carousel">
+    <button id="featuredPrev" type="button" aria-label="Archivo destacado anterior">‹</button>
+    <div id="featuredItems" aria-live="polite"></div>
+    <button id="featuredNext" type="button" aria-label="Siguiente archivo destacado">›</button>
+  </div>
+  <div id="featuredControls" class="featured-controls">
+    <button id="featuredPause" type="button">⏸ Pausar</button>
+    <span id="featuredPosition" aria-live="polite"></span>
+  </div>
+</section>
 <button id="sharedOpen" style="margin-bottom:8px;background:var(--acbg);color:var(--ac)">📚 Biblioteca compartida</button>
 <button id="pick">📁 Elegir carpeta</button>
 <input id="f" type="file" webkitdirectory multiple hidden>
@@ -663,10 +680,64 @@ function editGalleryMetadata(item,card){
     }catch(error){status.textContent=error.message||'No se pudieron guardar los cambios.';save.disabled=false}
   };
 }
+let featuredIndex=0,featuredTimer=null,featuredPaused=false,featuredInteracting=false;
+const featuredDelay=6000;
+const featuredTrack=$('featuredItems');
+const featuredCarousel=$('featuredCarousel');
+function stopFeaturedTimer(){clearTimeout(featuredTimer);featuredTimer=null}
+function updateFeaturedControls(){
+  const count=featuredTrack.children.length;
+  $('featuredPosition').textContent=count?`${featuredIndex+1} / ${count}`:'';
+  $('featuredControls').hidden=count<2;
+  featuredCarousel.querySelectorAll('button').forEach(button=>button.hidden=count<2);
+  $('featuredPause').textContent=featuredPaused?'▶ Reanudar':'⏸ Pausar';
+}
+function scheduleFeaturedAdvance(){
+  stopFeaturedTimer();
+  if(featuredTrack.children.length<2||featuredPaused||featuredInteracting||document.hidden||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+  featuredTimer=setTimeout(()=>{
+    setFeaturedIndex((featuredIndex+1)%featuredTrack.children.length);
+    scheduleFeaturedAdvance();
+  },featuredDelay);
+}
+function setFeaturedIndex(index){
+  const count=featuredTrack.children.length;
+  if(!count)return;
+  featuredIndex=(index+count)%count;
+  featuredTrack.scrollTo({left:featuredIndex*featuredTrack.clientWidth,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+  updateFeaturedControls();
+}
+featuredCarousel.addEventListener('pointerenter',()=>{featuredInteracting=true;stopFeaturedTimer()});
+featuredCarousel.addEventListener('pointerleave',()=>{featuredInteracting=false;scheduleFeaturedAdvance()});
+featuredCarousel.addEventListener('focusin',()=>{featuredInteracting=true;stopFeaturedTimer()});
+featuredCarousel.addEventListener('focusout',event=>{
+  if(!featuredCarousel.contains(event.relatedTarget)){featuredInteracting=false;scheduleFeaturedAdvance()}
+});
+let featuredScrollTimer=null;
+featuredTrack.addEventListener('scroll',()=>{
+  clearTimeout(featuredScrollTimer);
+  featuredScrollTimer=setTimeout(()=>{
+    if(featuredTrack.clientWidth)featuredIndex=Math.round(featuredTrack.scrollLeft/featuredTrack.clientWidth);
+    updateFeaturedControls();
+    scheduleFeaturedAdvance();
+  },120);
+});
+$('featuredPrev').onclick=()=>{setFeaturedIndex(featuredIndex-1);scheduleFeaturedAdvance()};
+$('featuredNext').onclick=()=>{setFeaturedIndex(featuredIndex+1);scheduleFeaturedAdvance()};
+$('featuredPause').onclick=()=>{
+  featuredPaused=!featuredPaused;
+  updateFeaturedControls();
+  scheduleFeaturedAdvance();
+};
+document.addEventListener('visibilitychange',scheduleFeaturedAdvance);
+window.addEventListener('resize',()=>setFeaturedIndex(featuredIndex));
 function renderSharedFiles(extraMessage=''){
   const featured=sharedFiles.filter(item=>item.featured);
-  $('featuredItems').replaceChildren(...featured.map(sharedCard));
+  featuredTrack.replaceChildren(...featured.map(sharedCard));
+  featuredIndex=0;
   $('featuredSection').hidden=featured.length===0;
+  updateFeaturedControls();
+  scheduleFeaturedAdvance();
   $('sharedItems').replaceChildren(...sharedFiles.map(sharedCard));
   const count=sharedFiles.length;
   $('sharedStatus').textContent=(count?count+' archivo'+(count===1?'':'s')+' disponible'+(count===1?'':'s')+'.':'Todavía no hay archivos compartidos.')+(extraMessage?' '+extraMessage:'');
