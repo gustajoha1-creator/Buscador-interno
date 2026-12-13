@@ -9,7 +9,7 @@ Aplicación web para buscar archivos por nombre y por el texto que contienen. El
 - PDF: extrae texto seleccionable; si el PDF es una imagen escaneada, aplica OCR a sus páginas automáticamente.
 - Office: DOCX, XLS/XLSX y PPTX. Los formatos antiguos DOC y PPT no están soportados.
 
-Los PDF y documentos Office tienen un límite de 20 MB; los archivos de texto, 5 MB. El OCR amplía imágenes pequeñas y mejora automáticamente el contraste; cuando la confianza es baja, compara el resultado con la imagen original. Se pueden detener los escaneos desde la app.
+Los PDF y documentos Office tienen un límite de 20 MB; los archivos de texto, 5 MB. En las imágenes, el OCR amplía y mejora el contraste, y vuelve a intentar con una versión binarizada cuando la confianza es baja. Además, un modelo MobileNet local identifica objetos probables y muestra una descripción orientativa que también se puede buscar. La primera vez se descarga el modelo de clasificación; las imágenes se analizan dentro del navegador y no se envían a ese servicio. Las etiquetas son orientativas y pueden equivocarse. Se pueden detener los escaneos desde la app.
 
 ## Uso y privacidad
 

@@ -157,6 +157,7 @@ function normalized(s){
   return {value,starts,ends};
 }
 const norm=s=>normalized(s).value;
+const searchableText=x=>[x.text,x.imageDescription].filter(Boolean).join('\n');
 const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function hl(orig,terms){
   const {value:n,starts,ends}=normalized(orig),spans=[];
@@ -270,7 +271,7 @@ $('f2').onchange=$('f').onchange=async e=>{
       try{
         x.text=await extractText(x);
         if(x.text===null) return;
-        x.nt=norm(x.text);
+        x.nt=norm(searchableText(x));
       }catch(error){x.readError=error.message||'Error de lectura';fail.push(x.name+': '+x.readError)}
       done++;
     }));
@@ -300,10 +301,11 @@ function search(){
   if(!q){
     res.innerHTML='';
     if(!files.length)return;
-    $('status').textContent=files.length+' archivos cargados · '+files.filter(x=>x.text).length+' con texto leído · '+files.filter(x=>x.isImg).length+' imágenes. Toca uno para ver su vista previa.';
+    $('status').textContent=files.length+' archivos cargados · '+files.filter(x=>x.text).length+' con texto leído · '+files.filter(x=>x.imageDescription).length+' imágenes reconocidas. Toca uno para ver su vista previa.';
     files.slice(0,100).forEach(x=>{
       const d=document.createElement('div');d.className='item';
-      const pv=x.text?'<div class="snip">'+esc(x.text.slice(0,140))+'</div>':'';
+      const preview=searchableText(x);
+      const pv=preview?'<div class="snip">'+esc(preview.slice(0,140))+'</div>':'';
       d.innerHTML='<div class="row">'+thumb(x)+'<div class="mid"><b>'+esc(x.name)+'</b><div class="path">'+esc(x.path)+' · '+fmt(x.f.size)+'</div>'+pv+'</div></div>';
       d.onclick=()=>openFile(x,[]);decorate(d,x,[]);res.appendChild(d);
     });
@@ -330,9 +332,9 @@ function search(){
     let sn='';
     if(h.textHit){
       const term=terms.find(t=>x.nt.includes(t));
-      const i=normalized(x.text).starts[x.nt.indexOf(term)]||0;
-      const s=Math.max(0,i-50),e=Math.min(x.text.length,i+90);
-      sn='<div class="snip">'+(s>0?'…':'')+hl(x.text.slice(s,e),terms)+(e<x.text.length?'…':'')+'</div>';
+      const source=searchableText(x),sourceNorm=norm(source),i=normalized(source).starts[sourceNorm.indexOf(term)]||0;
+      const s=Math.max(0,i-50),e=Math.min(source.length,i+90);
+      sn='<div class="snip">'+(s>0?'…':'')+hl(source.slice(s,e),terms)+(e<source.length?'…':'')+'</div>';
     }
     d.innerHTML='<div class="row">'+thumb(x)+'<div class="mid"><b>'+hl(x.name,terms)+'</b>'+(h.nameHit?'<span class="tag">nombre</span>':'')+(h.textHit?'<span class="tag">contenido</span>':'')+'<div class="path">'+esc(x.path)+'</div>'+sn+'</div></div>';
     d.onclick=()=>openFile(x,terms);decorate(d,x,terms);
@@ -346,28 +348,32 @@ function openFile(x,terms){
   activeFile=x;
   $('mt').textContent=x.name;$('mo').href=url;
   const mb=$('mb');mb.innerHTML='';
-  if(x.isImg){mb.innerHTML='<img alt="'+esc(x.name)+'" src="'+url+'">'+(x.text?'<hr>'+hl(x.text,terms):'')}
+  if(x.isImg){
+    const image=document.createElement('img');image.alt=x.name;image.src=url;mb.appendChild(image);
+    if(x.imageDescription){const caption=document.createElement('p');caption.textContent=x.imageDescription;mb.appendChild(caption)}
+    if(x.ocr){const text=document.createElement('div');text.innerHTML='<hr><b>Texto leído:</b><br>'+hl(x.ocr,terms);mb.appendChild(text)}
+  }
   else if(x.text!==null){mb.innerHTML=hl(x.text.slice(0,200000),terms)}
   else{mb.textContent='No hay vista previa para este tipo de archivo. Toca “Abrir”.'}
   $('modal').classList.add('on');
   const m=mb.querySelector('mark');if(m)m.scrollIntoView({block:'center'});
 }
 let ctl=null,wk=null;
-function pending(){return files.filter(x=>(x.isImg||(x.isPdf&&x.needsOcr))&&x.ocr===undefined)}
+function pending(){return files.filter(x=>(x.isImg&&(x.ocr===undefined||x.imageDescription===undefined))||(x.isPdf&&x.needsOcr&&x.ocr===undefined))}
 function showScan(){
   const n=pending().length;
   $('scan').hidden=!n;
   if(!n)return;
-  $('scan').hidden=false;$('scan').textContent='🔍 Escanear '+n+' archivo'+(n>1?'s':'');
+  $('scan').hidden=false;$('scan').textContent='🔍 Reconocer y escanear '+n+' archivo'+(n>1?'s':'');
 }
 const sel=new Set();let tt;
 function toast(m){const t=$('toast');t.textContent=m;t.style.display='block';clearTimeout(tt);tt=setTimeout(()=>t.style.display='none',4000)}
 function go(u){const a=document.createElement('a');a.href=u;a.target='_blank';a.rel='noopener';document.body.appendChild(a);a.click();a.remove()}
-const info=x=>'📄 '+x.name+(x.ocr?'\n📝 Texto: '+x.ocr:(!x.isImg&&x.text?'\n'+x.text.slice(0,1500):''));
+const info=x=>'📄 '+x.name+(x.imageDescription?'\n🖼️ '+x.imageDescription:'')+(x.ocr?'\n📝 Texto: '+x.ocr:(!x.isImg&&x.text?'\n'+x.text.slice(0,1500):''));
 const SEP='\n\n———\n\n';
 const skey=x=>'sc:v2:'+x.path+x.f.size+x.f.lastModified;
-function save(x){try{localStorage.setItem(skey(x),JSON.stringify({d:x.desc,o:x.ocr,q:x.q}))}catch(_){}}
-function restore(){sel.clear();bar();files.forEach(x=>{if(!x.isImg)return;try{const s=localStorage.getItem(skey(x));if(s){const j=JSON.parse(s);x.desc=j.d;x.ocr=j.o;x.q=j.q||'';x.text=j.o;x.nt=norm(x.text)}}catch(_){}})}
+function save(x){try{localStorage.setItem(skey(x),JSON.stringify({d:x.desc,o:x.ocr,q:x.q,v:x.imageDescription}))}catch(_){}}
+function restore(){sel.clear();bar();files.forEach(x=>{if(!x.isImg)return;try{const s=localStorage.getItem(skey(x));if(s){const j=JSON.parse(s);x.desc=j.d;x.ocr=j.o;x.q=j.q||'';x.imageDescription=j.v;x.text=j.o;x.nt=norm(searchableText(x))}}catch(_){}})}
 function bar(){const n=sel.size;$('bar2').classList.toggle('on',n>0);$('bn').textContent=n+' seleccionado'+(n>1?'s':'')}
 async function copy(t){
   try{await navigator.clipboard.writeText(t);toast('Copiado ✓');return}catch(_){}
@@ -375,7 +381,10 @@ async function copy(t){
   let ok=false;try{ok=document.execCommand('copy')}catch(_){}ta.remove();
   toast(ok?'Copiado ✓':'No se pudo copiar. Abre el archivo y mantén pulsado el texto.');
 }
-const qOf=x=>(x.q||x.ocr||x.name.replace(/\.[^.]+$/,'')).slice(0,150);
+const qOf=x=>{
+  const visual=x.imageDescription?.replace(/^Posibles elementos en la imagen:\s*/,'').replace(/\.\s*\(.*$/,'');
+  return [visual,x.ocr,x.name.replace(/\.[^.]+$/,'')].filter(Boolean).join(' ').replace(/\s+/g,' ').slice(0,250);
+};
 function web(x,img){go('https://www.google.com/search?'+(img?'tbm=isch&':'')+'q='+encodeURIComponent(qOf(x)))}
 async function small(x){
   if(x.sm)return x.sm;
@@ -389,14 +398,15 @@ async function small(x){
 }
 async function lens(x){
   const files=[await small(x)];
-  try{if(navigator.canShare&&navigator.canShare({files})){await navigator.share({files,title:'Buscar con Lens'});return}}catch(e){if(e.name==='AbortError')return}
+  const text=qOf(x);
+  try{if(navigator.canShare&&navigator.canShare({files,text})){await navigator.share({files,text,title:'Buscar con Lens'});return}}catch(e){if(e.name==='AbortError')return}
   web(x,true);toast('Tu teléfono no permite enviar la imagen a Lens desde aquí. Abrí Google Imágenes con el texto detectado.');
 }
 let wl=[];
 function wa(list){wl=list;$('wsheet').classList.add('on')}
 async function sendWa(mode){
   $('wsheet').classList.remove('on');
-  const text=wl.filter(x=>x.desc||x.text).map(info).join(SEP);
+  const text=wl.filter(x=>x.desc||x.text||x.imageDescription).map(info).join(SEP);
   if(mode==='text'){
     if(!text){toast('Aún no hay texto escaneado.');return}
     go('https://wa.me/?text='+encodeURIComponent(text.slice(0,3500)));return;
@@ -419,10 +429,15 @@ function decorate(d,x,terms){
     r.innerHTML=x.ocr?'<b>📝 Texto detectado:</b>\n'+hl(x.ocr,terms):'<i>No se detectó texto en este archivo.</i>';
     mid.appendChild(r);
   }
+  if(x.imageDescription){
+    const r=document.createElement('div');r.className='res';
+    r.textContent='🖼️ Descripción: '+x.imageDescription;
+    mid.appendChild(r);
+  }
   const a=document.createElement('div');a.className='acts';
   const add=(t,fn)=>{const b=document.createElement('button');b.textContent=t;b.onclick=e=>{e.stopPropagation();fn()};a.appendChild(b)};
-  if((x.isImg||(x.isPdf&&x.needsOcr))&&!x.desc)add('🔍 Escanear',()=>scan([x]));
-  if(x.desc||x.text)add('📋 Copiar',()=>copy(info(x)));
+  if((x.isImg&&(x.ocr===undefined||x.imageDescription===undefined))||(x.isPdf&&x.needsOcr))add('🔍 Escanear',()=>scan([x]));
+  if(x.desc||x.text||x.imageDescription)add('📋 Copiar',()=>copy(info(x)));
   add('🌐 Web',()=>web(x));
   if(x.isImg)add('🖼 Imágenes',()=>web(x,true));
   if(x.isImg)add('🔎 Lens',()=>lens(x));
@@ -439,6 +454,35 @@ async function getWorker(){
     user_defined_dpi:'300'
   });
   return wk;
+}
+let captionModelPromise=null;
+async function getCaptionModel(){
+  if(!captionModelPromise){
+    captionModelPromise=(async()=>{
+      await loadLibrary('tf','https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js');
+      const library=await loadLibrary('mobilenet','https://cdn.jsdelivr.net/npm/@tensorflow-models/mobilenet@2.1.1/dist/mobilenet.min.js');
+      await tf.ready();
+      return library.load({version:2,alpha:.5});
+    })().catch(error=>{captionModelPromise=null;throw error});
+  }
+  return captionModelPromise;
+}
+async function describeImage(file){
+  const model=await getCaptionModel(),bitmap=await createImageBitmap(file);
+  const maxSide=1024,scale=Math.min(1,maxSide/Math.max(bitmap.width,bitmap.height));
+  const canvas=document.createElement('canvas');
+  canvas.width=Math.max(1,Math.round(bitmap.width*scale));
+  canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+  canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);
+  bitmap.close();
+  const predictions=await model.classify(canvas,5);
+  canvas.width=0;canvas.height=0;
+  const labels=predictions
+    .filter(result=>result.probability>=.06)
+    .slice(0,3)
+    .map(result=>result.className.split(',')[0].trim());
+  if(!labels.length)throw new Error('No se pudieron reconocer objetos con suficiente confianza.');
+  return 'Posibles elementos en la imagen: '+labels.join(', ')+'. (La identificación automática puede equivocarse.)';
 }
 function enhanceForOCR(source){
   const width=source.width,height=source.height,maxPixels=5760000;
@@ -469,11 +513,43 @@ function enhanceForOCR(source){
   ctx.putImageData(image,0,0);
   return canvas;
 }
+function thresholdForOCR(source){
+  const ctx=source.getContext('2d',{willReadFrequently:true});
+  const image=ctx.getImageData(0,0,source.width,source.height),histogram=new Uint32Array(256);
+  let total=0;
+  for(let i=0;i<image.data.length;i+=4){histogram[image.data[i]]++;total+=image.data[i]}
+  let background=0,sumBackground=0,bestVariance=0,threshold=127;
+  for(let i=0;i<256;i++){
+    background+=histogram[i];
+    if(!background)continue;
+    const foreground=source.width*source.height-background;
+    if(!foreground)break;
+    sumBackground+=i*histogram[i];
+    const meanBackground=sumBackground/background,meanForeground=(total-sumBackground)/foreground;
+    const variance=background*foreground*(meanBackground-meanForeground)**2;
+    if(variance>bestVariance){bestVariance=variance;threshold=i}
+  }
+  const canvas=document.createElement('canvas');
+  canvas.width=source.width;canvas.height=source.height;
+  const out=canvas.getContext('2d');
+  for(let i=0;i<image.data.length;i+=4){
+    const value=image.data[i]>threshold?255:0;
+    image.data[i]=image.data[i+1]=image.data[i+2]=value;
+  }
+  out.putImageData(image,0,0);
+  return canvas;
+}
 async function recognizeClear(w,source){
-  const enhanced=await w.recognize(enhanceForOCR(source));
-  if((enhanced.data.confidence||0)>=78)return enhanced;
+  const prepared=enhanceForOCR(source);
+  let best=await w.recognize(prepared);
+  if((best.data.confidence||0)>=88)return best;
   const original=await w.recognize(source);
-  return (original.data.confidence||0)>(enhanced.data.confidence||0)?original:enhanced;
+  if((original.data.confidence||0)>(best.data.confidence||0))best=original;
+  if((best.data.confidence||0)<78){
+    const thresholded=await w.recognize(thresholdForOCR(prepared));
+    if((thresholded.data.confidence||0)>(best.data.confidence||0))best=thresholded;
+  }
+  return best;
 }
 async function recognizeImageFile(w,file){
   const image=await createImageBitmap(file);
@@ -482,60 +558,75 @@ async function recognizeImageFile(w,file){
 }
 async function scan(list){
   if(ctl){ctl.stop=true;return}
-  const queue=list.filter(x=>(x.isImg||(x.isPdf&&x.needsOcr))&&x.ocr===undefined);
+  const queue=list.filter(x=>(x.isImg&&(x.ocr===undefined||x.imageDescription===undefined))||(x.isPdf&&x.needsOcr&&x.ocr===undefined));
   if(!queue.length){toast('No hay archivos pendientes de escaneo.');return}
-  const total=queue.reduce((n,x)=>n+(x.isPdf?x.pdfOcrPages?.length||x.pdfPages||1:1),0);ctl={stop:false,resume:false};
+  const total=queue.reduce((n,x)=>n+(x.isPdf?x.pdfOcrPages?.length||x.pdfPages||1:(x.ocr===undefined?1:0)+(x.imageDescription===undefined?1:0)),0);ctl={stop:false,resume:false};
   const btn=$('scan');btn.hidden=false;btn.textContent='⏹ Detener';
   $('bar').style.display='block';$('bi').style.width='0';
-  let done=0,fail=0,lastErr='';
-  try{
-    $('status').textContent='Preparando el lector de texto (la primera vez descarga el idioma)…';
-    const w=await getWorker();
-    for(const x of queue){
-      if(ctl.stop)break;
+  let done=0;const failures=[];
+  const progress=message=>{
+    $('bi').style.width=(done/total*100)+'%';
+    $('status').textContent=message+' '+done+' de '+total+' tareas';
+  };
+  for(const x of queue){
+    if(ctl.stop)break;
+    if(!files.includes(x))continue;
+    if(x.isPdf){
       try{
-        let t='';
-        if(x.isPdf){
-          const lib=await pdfLibrary();
-          const pdf=await lib.getDocument({data:new Uint8Array(await x.f.arrayBuffer())}).promise;
-          const scanned=[];
-          try{
-            for(const pageNumber of x.pdfOcrPages){
-              if(ctl.stop)break;
-              const page=await pdf.getPage(pageNumber),viewport=page.getViewport({scale:2});
-              const canvas=document.createElement('canvas');
-              canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);
-              await page.render({canvasContext:canvas.getContext('2d'),viewport}).promise;
-              const result=await recognizeClear(w,canvas);
-              scanned.push({pageNumber,text:result.data.text||''});
-              canvas.width=0;canvas.height=0;page.cleanup();
-              done++;$('bi').style.width=(done/total*100)+'%';
-              $('status').textContent='Escaneando PDF… '+done+' de '+total+' páginas';
-            }
-          }finally{await pdf.destroy()}
-          if(ctl.stop)continue;
-          scanned.forEach(page=>x.pdfTextPages[page.pageNumber-1]=page.text);
-          t=scanned.map(page=>page.text).join('\n');
-          x.needsOcr=false;
-        }else{
-          const r=await recognizeImageFile(w,x.f);
-          t=r.data.text||'';
-          done++;$('bi').style.width=(done/total*100)+'%';
-          $('status').textContent='Escaneando… '+done+' de '+total+' archivos';
-        }
-        if(!files.includes(x))continue;
-        t=t.replace(/\n{3,}/g,'\n\n').trim();
-        x.ocr=t;x.desc='ocr';x.q=t.replace(/\s+/g,' ').slice(0,100);
-        x.text=x.isPdf?x.pdfTextPages.join('\n'):t;x.nt=norm(x.text);
-        if(!x.isPdf)save(x);
-      }catch(e){fail++;lastErr=e.message||''}
+        const w=await getWorker(),lib=await pdfLibrary();
+        const pdf=await lib.getDocument({data:new Uint8Array(await x.f.arrayBuffer())}).promise;
+        const scanned=[];
+        try{
+          for(const pageNumber of x.pdfOcrPages){
+            if(ctl.stop)break;
+            const page=await pdf.getPage(pageNumber),viewport=page.getViewport({scale:2});
+            const canvas=document.createElement('canvas');
+            canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);
+            await page.render({canvasContext:canvas.getContext('2d'),viewport}).promise;
+            const result=await recognizeClear(w,canvas);
+            scanned.push({pageNumber,text:result.data.text||''});
+            canvas.width=0;canvas.height=0;page.cleanup();
+            done++;progress('Escaneando PDF');
+          }
+        }finally{await pdf.destroy()}
+        if(ctl.stop)break;
+        scanned.forEach(page=>x.pdfTextPages[page.pageNumber-1]=page.text);
+        x.needsOcr=false;
+        x.ocr=scanned.map(page=>page.text).join('\n').replace(/\n{3,}/g,'\n\n').trim();
+        x.desc='ocr';x.text=x.pdfTextPages.join('\n');x.nt=norm(searchableText(x));
+      }catch(error){failures.push(x.name+': '+(error.message||'falló el OCR'))}
+      continue;
     }
-  }catch(e){fail=total;lastErr=e.message||''}
+    if(x.ocr===undefined){
+      try{
+        $('status').textContent='Leyendo texto de '+x.name+'…';
+        const w=await getWorker(),result=await recognizeImageFile(w,x.f);
+        x.ocr=(result.data.text||'').replace(/\n{3,}/g,'\n\n').trim();
+        x.desc='ocr';x.q=x.ocr.replace(/\s+/g,' ').slice(0,100);
+      }catch(error){failures.push(x.name+' (texto): '+(error.message||'falló el OCR'))}
+      done++;progress('Analizando imágenes');
+    }
+    x.text=x.ocr??null;
+    x.nt=norm(searchableText(x));
+    save(x);
+    if(ctl.stop)break;
+    if(x.imageDescription===undefined){
+      try{
+        $('status').textContent='Reconociendo el contenido de '+x.name+'… (la primera vez descarga el modelo)';
+        x.imageDescription=await describeImage(x.f);
+      }catch(error){failures.push(x.name+' (descripción): '+(error.message||'no se pudo identificar'))}
+      done++;progress('Reconociendo imágenes');
+    }
+    if(!files.includes(x))continue;
+    x.text=x.ocr??null;
+    x.nt=norm(searchableText(x));
+    save(x);
+  }
   const resume=ctl.resume;
   ctl=null;$('bar').style.display='none';
-  const summary=files.filter(x=>x.desc).length+' archivos escaneados'+(fail?' ('+fail+' fallaron: '+lastErr+')':done<total?' (escaneo detenido)':'')+'.';
+  const summary=files.filter(x=>x.isImg&&(x.ocr!==undefined||x.imageDescription!==undefined)).length+' imágenes reconocidas'+(failures.length?' ('+failures.length+' tareas fallaron: '+failures.slice(0,2).join(' · ')+')':done<total?' (escaneo detenido)':'')+'.';
   const n=pending().length;
-  if(n)btn.textContent='🔍 Escanear '+n+' archivo'+(n>1?'s':'')+' pendientes';else btn.hidden=true;
+  if(n)btn.textContent='🔍 Reconocer y escanear '+n+' archivo'+(n>1?'s':'')+' pendientes';else btn.hidden=true;
   search();
   if(!$('q').value.trim())$('status').textContent=summary;
   if(resume)autoScan();
