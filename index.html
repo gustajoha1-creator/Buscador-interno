@@ -46,6 +46,7 @@ input[type=search]{width:100%;font:inherit;padding:13px 14px;border-radius:12px;
 .gallery-form input,.gallery-form textarea{font:inherit;padding:10px;border:1px solid var(--bd);border-radius:10px;background:var(--card);color:var(--tx)}
 .gallery-form button{width:auto;justify-self:start}
 .gallery-auth{font-size:14px;color:var(--mu)}
+.gallery-delete{background:#fde8e7!important;color:#a3211b!important}
 .item b{word-break:break-word}
 .path{color:var(--mu);font-size:12.5px;word-break:break-all;margin-top:2px}
 .snip{font-size:14px;margin-top:6px;color:var(--tx);word-break:break-word;white-space:pre-wrap}
@@ -804,8 +805,33 @@ function sharedCard(item){
     const feature=document.createElement('button');feature.type='button';feature.textContent=item.featured?'Quitar del inicio':'Mostrar en inicio';feature.style.cssText='width:auto;display:block;margin-top:8px;background:var(--acbg);color:var(--ac)';
     feature.onclick=()=>setGalleryFeatured(item,feature);
     card.appendChild(feature);
+    const remove=document.createElement('button');remove.type='button';remove.className='gallery-delete';remove.textContent='Eliminar archivo';remove.style.cssText='width:auto;display:block;margin-top:8px';
+    remove.onclick=()=>deleteGalleryFile(item,remove);
+    card.appendChild(remove);
   }
   return card;
+}
+async function deleteGalleryFile(item,button){
+  if(!item.storagePath||!confirm('¿Eliminar permanentemente "'+item.title+'" de la galería? Esta acción no se puede deshacer.'))return;
+  button.disabled=true;
+  $('sharedStatus').textContent='Eliminando '+item.title+'…';
+  try{
+    const client=getGalleryClient();
+    const {error:metadataError}=await client.from('gallery_metadata').delete().eq('path',item.storagePath);
+    if(metadataError)throw metadataError;
+    const {error:storageError}=await client.storage.from(GALLERY_BUCKET).remove([item.storagePath]);
+    if(storageError){
+      const {error:restoreError}=await client.from('gallery_metadata').upsert({
+        path:item.storagePath,title:item.title,description:item.description,featured:item.featured
+      },{onConflict:'path'});
+      if(restoreError)throw new Error('No se pudo eliminar el archivo ni restaurar sus datos. '+storageError.message+' '+restoreError.message);
+      throw storageError;
+    }
+    await loadSharedFiles();
+  }catch(error){
+    button.disabled=false;
+    $('sharedStatus').textContent=error.message||'No se pudo eliminar el archivo.';
+  }
 }
 async function setGalleryFeatured(item,button){
   button.disabled=true;

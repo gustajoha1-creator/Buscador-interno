@@ -29,7 +29,7 @@ La galería acepta documentos subidos desde el botón **Subir archivo a la galer
 
 Para subir: abre **Biblioteca compartida → Subir archivo a la galería**, inicia sesión con la cuenta autorizada, elige el archivo, escribe el nombre para mostrar y una descripción, y pulsa **Publicar en la galería**. En cada archivo puedes editar su nombre y descripción, o tocar **Mostrar en inicio** para destacarlo en la página de inicio; puedes destacar varios. Los destacados aparecen en un carrusel con avance automático, controles anterior/siguiente y desplazamiento táctil. El nombre original del objeto almacenado no se cambia. La sesión queda guardada en ese dispositivo. Se aceptan PDF, DOCX, XLS/XLSX, PPTX, imágenes, TXT y CSV de hasta 20 MB.
 
-Para habilitar los campos de nombre y descripción, ejecuta también una vez `supabase-gallery-metadata.sql` en **SQL Editor**. Crea la tabla de metadatos: la lectura es pública y solo el propietario autenticado del archivo puede añadir o editar sus datos.
+Para habilitar los campos de nombre y descripción, ejecuta `supabase-gallery-metadata.sql` en **SQL Editor**. La lectura de metadatos es pública y el propietario autenticado puede añadir, editar y eliminar los datos. Desde la sesión autorizada, cada archivo subido tiene un botón **Eliminar archivo**; pide confirmación y borra permanentemente el archivo de la galería. Si ya ejecutaste una versión anterior del script, vuelve a ejecutarlo para habilitar la eliminación de metadatos.
 
 El archivo de configuración solo contiene URL y clave pública de Supabase. Nunca pegues una clave `service_role` en la web. Las políticas SQL son las que protegen las subidas; no las elimines.
 

@@ -11,7 +11,7 @@ alter table public.gallery_metadata
 alter table public.gallery_metadata enable row level security;
 
 grant select on public.gallery_metadata to anon, authenticated;
-grant insert, update on public.gallery_metadata to authenticated;
+grant insert, update, delete on public.gallery_metadata to authenticated;
 
 drop policy if exists "Public can view gallery metadata" on public.gallery_metadata;
 create policy "Public can view gallery metadata"
@@ -47,6 +47,20 @@ using (
   )
 )
 with check (
+  exists (
+    select 1
+    from storage.objects
+    where bucket_id = 'shared-gallery'
+      and name = gallery_metadata.path
+      and owner_id = (select auth.uid()::text)
+  )
+);
+
+drop policy if exists "File owner can delete gallery metadata" on public.gallery_metadata;
+create policy "File owner can delete gallery metadata"
+on public.gallery_metadata for delete
+to authenticated
+using (
   exists (
     select 1
     from storage.objects
