@@ -618,8 +618,28 @@ function sharedCard(item){
     const edit=document.createElement('button');edit.type='button';edit.textContent='Editar nombre y descripción';edit.style.cssText='width:auto;display:block;margin-top:8px;background:var(--acbg);color:var(--ac)';
     edit.onclick=()=>editGalleryMetadata(item,card);
     card.appendChild(edit);
+    const feature=document.createElement('button');feature.type='button';feature.textContent=item.featured?'Quitar del inicio':'Mostrar en inicio';feature.style.cssText='width:auto;display:block;margin-top:8px;background:var(--acbg);color:var(--ac)';
+    feature.onclick=()=>setGalleryFeatured(item,feature);
+    card.appendChild(feature);
   }
   return card;
+}
+async function setGalleryFeatured(item,button){
+  button.disabled=true;
+  try{
+    const client=getGalleryClient();
+    const {error}=await client.from('gallery_metadata').upsert({
+      path:item.storagePath,
+      title:item.title,
+      description:item.description,
+      featured:!item.featured
+    },{onConflict:'path'});
+    if(error)throw error;
+    await loadSharedFiles();
+  }catch(error){
+    button.disabled=false;
+    $('sharedStatus').textContent=error.message||'No se pudo actualizar la selección del inicio.';
+  }
 }
 function editGalleryMetadata(item,card){
   const form=document.createElement('form');form.className='gallery-form';
@@ -637,7 +657,7 @@ function editGalleryMetadata(item,card){
     event.preventDefault();save.disabled=true;status.textContent='Guardando…';
     try{
       const client=getGalleryClient();
-      const {error}=await client.from('gallery_metadata').upsert({path:item.storagePath,title:name.value.trim(),description:description.value.trim()},{onConflict:'path'});
+      const {error}=await client.from('gallery_metadata').upsert({path:item.storagePath,title:name.value.trim(),description:description.value.trim(),featured:item.featured},{onConflict:'path'});
       if(error)throw error;
       await loadSharedFiles();
     }catch(error){status.textContent=error.message||'No se pudieron guardar los cambios.';save.disabled=false}
@@ -670,15 +690,15 @@ async function loadSharedFiles(){
       const objects=(data||[]).filter(file=>file.id&&file.name);
       let metadataByPath=new Map();
       if(objects.length){
-        const {data:metadata,error:metadataError}=await client.from('gallery_metadata').select('path,title,description').in('path',objects.map(file=>file.name));
-        if(metadataError)messages.push('Para guardar nombres y descripciones ejecuta supabase-gallery-metadata.sql en Supabase.');
+        const {data:metadata,error:metadataError}=await client.from('gallery_metadata').select('path,title,description,featured').in('path',objects.map(file=>file.name));
+        if(metadataError)messages.push('Para guardar nombres, descripciones y destacados, ejecuta la versión actualizada de supabase-gallery-metadata.sql en Supabase.');
         else metadataByPath=new Map((metadata||[]).map(item=>[item.path,item]));
       }
       const remote=(data||[]).filter(file=>file.id&&file.name).map(file=>{
         const {data:publicData}=client.storage.from(GALLERY_BUCKET).getPublicUrl(file.name);
         const metadata=metadataByPath.get(file.name);
         const title=metadata?.title||file.name.replace(/^[a-f0-9-]{36}-/i,'');
-        return {path:'supabase:'+file.name,storagePath:file.name,url:publicData.publicUrl,title,description:metadata?.description||'',size:fmt(file.metadata?.size||0),featured:false};
+        return {path:'supabase:'+file.name,storagePath:file.name,url:publicData.publicUrl,title,description:metadata?.description||'',size:fmt(file.metadata?.size||0),featured:metadata?.featured===true};
       });
       sharedFiles=[...remote,...sharedFiles];
     }else messages.push('La subida requiere configurar Supabase una sola vez; consulta “Biblioteca compartida” en el README.');
@@ -742,7 +762,7 @@ $('galleryUploadForm').onsubmit=async event=>{
     const path=crypto.randomUUID()+'-'+safeName;
     const {error}=await client.storage.from(GALLERY_BUCKET).upload(path,file,{cacheControl:'3600',upsert:false,contentType});
     if(error)throw error;
-    const {error:metadataError}=await client.from('gallery_metadata').upsert({path,title,description},{onConflict:'path'});
+    const {error:metadataError}=await client.from('gallery_metadata').upsert({path,title,description,featured:false},{onConflict:'path'});
     if(metadataError){
       const {error:cleanupError}=await client.storage.from(GALLERY_BUCKET).remove([path]);
       if(cleanupError)throw new Error('El archivo se subió, pero no se guardaron sus datos y no se pudo retirar automáticamente. '+metadataError.message+' '+cleanupError.message);

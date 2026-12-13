@@ -27,7 +27,7 @@ La galería acepta documentos subidos desde el botón **Subir archivo a la galer
 4. Abre **SQL Editor**, pega el contenido de `supabase-gallery-setup.sql`, cambia `ADMIN_EMAIL@example.com` por el correo del administrador y ejecuta el script. Esto crea el bucket público y limita las subidas y eliminaciones a ese correo; la lectura es pública.
 5. Publica los cambios de la aplicación.
 
-Para subir: abre **Biblioteca compartida → Subir archivo a la galería**, inicia sesión con la cuenta autorizada, elige el archivo, escribe el nombre para mostrar y una descripción, y pulsa **Publicar en la galería**. En cada archivo de la galería puedes editar luego su nombre visible y descripción. El nombre original del objeto almacenado no se cambia. La sesión queda guardada en ese dispositivo. Se aceptan PDF, DOCX, XLS/XLSX, PPTX, imágenes, TXT y CSV de hasta 20 MB.
+Para subir: abre **Biblioteca compartida → Subir archivo a la galería**, inicia sesión con la cuenta autorizada, elige el archivo, escribe el nombre para mostrar y una descripción, y pulsa **Publicar en la galería**. En cada archivo puedes editar su nombre y descripción, o tocar **Mostrar en inicio** para destacarlo en la página de inicio; puedes destacar varios. El nombre original del objeto almacenado no se cambia. La sesión queda guardada en ese dispositivo. Se aceptan PDF, DOCX, XLS/XLSX, PPTX, imágenes, TXT y CSV de hasta 20 MB.
 
 Para habilitar los campos de nombre y descripción, ejecuta también una vez `supabase-gallery-metadata.sql` en **SQL Editor**. Crea la tabla de metadatos: la lectura es pública y solo el propietario autenticado del archivo puede añadir o editar sus datos.
 

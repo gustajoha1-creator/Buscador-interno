@@ -1,8 +1,12 @@
 create table if not exists public.gallery_metadata (
   path text primary key check (length(path) > 0),
   title text not null check (length(trim(title)) > 0 and length(title) <= 120),
-  description text not null default '' check (length(description) <= 500)
+  description text not null default '' check (length(description) <= 500),
+  featured boolean not null default false
 );
+
+alter table public.gallery_metadata
+  add column if not exists featured boolean not null default false;
 
 alter table public.gallery_metadata enable row level security;
 
