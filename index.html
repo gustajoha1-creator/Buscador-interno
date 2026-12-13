@@ -423,11 +423,19 @@ async function small(x){
     return x.sm=new File([bl],x.name.replace(/\.[^.]+$/,'')+'.jpg',{type:'image/jpeg'});
   }catch(_){return x.f}
 }
-async function lens(x){
-  const files=[await small(x)];
-  const text=qOf(x);
-  try{if(navigator.canShare&&navigator.canShare({files,text})){await navigator.share({files,text,title:'Buscar con Lens'});return}}catch(e){if(e.name==='AbortError')return}
-  web(x,true);toast('Tu teléfono no permite enviar la imagen a Lens desde aquí. Abrí Google Imágenes con el texto detectado.');
+function lens(x){
+  let canShareImage=false;
+  try{canShareImage=!!navigator.share&&!!navigator.canShare?.({files:[x.f]})}catch(_){}
+  if(canShareImage){
+    navigator.share({files:[x.f],text:qOf(x),title:'Buscar imagen similar'}).catch(error=>{
+      if(error.name==='AbortError')return;
+      go('https://lens.google.com/');
+      toast('No se pudo compartir automáticamente. Sube la imagen en Google Lens para buscar similares.');
+    });
+    return;
+  }
+  go('https://lens.google.com/');
+  toast('Se abrió Google Lens. Toca el ícono de cámara para elegir esta imagen y buscar similares.');
 }
 let wl=[];
 function wa(list){wl=list;$('wsheet').classList.add('on')}
@@ -467,8 +475,7 @@ function decorate(d,x,terms){
   if(x.desc||x.text||x.imageDescription)add('📋 Copiar',()=>copy(info(x)));
   if(x.ocr||x.text||x.imageDescription)add('🌐 Traducir',()=>openTranslate([x]));
   add('🌐 Web',()=>web(x));
-  if(x.isImg)add('🖼 Imágenes',()=>web(x,true));
-  if(x.isImg)add('🔎 Lens',()=>lens(x));
+  if(x.isImg)add('🖼 Buscar similares',()=>lens(x));
   add('💬 WhatsApp',()=>wa([x]));
   mid.appendChild(a);
 }
