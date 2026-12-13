@@ -67,6 +67,9 @@ hr{border:0;border-top:1px solid var(--bd);margin:12px 0}
 #toast{position:fixed;left:12px;right:12px;bottom:calc(76px + env(safe-area-inset-bottom,0px));background:#222;color:#fff;border-radius:10px;padding:10px 12px;font-size:14px;display:none;z-index:6}
 #wsheet{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:flex-end;z-index:7}
 #wsheet.on{display:flex}
+#translateSheet{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:flex-end;z-index:7}
+#translateSheet.on{display:flex}
+.language-select{font:inherit;width:100%;padding:10px;border:1px solid var(--bd);border-radius:10px;background:var(--card);color:var(--tx)}
 .card2{background:var(--card);width:100%;border-radius:16px 16px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:8px}
 .card2 .ghost{background:transparent;color:var(--mu)}
 #modal{position:fixed;inset:0;background:var(--bg);display:none;flex-direction:column;z-index:5;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
@@ -110,8 +113,11 @@ hr{border:0;border-top:1px solid var(--bd);margin:12px 0}
 <div class="opts"><button class="chip" id="selAll">☑ Seleccionar todos</button></div>
 <div id="res" style="margin-top:12px"></div>
 </main>
-<div id="bar2"><span id="bn"></span><button id="bScan">🔍 Escanear</button><button id="bCopy">📋 Copiar</button><button id="bTranslate">🌐 Traducir al español</button><button id="bWa">💬 WhatsApp</button><button id="bRemove">🗑 Quitar de la app</button><button id="bClr">✕</button></div>
+<div id="bar2"><span id="bn"></span><button id="bScan">🔍 Escanear</button><button id="bCopy">📋 Copiar</button><button id="bTranslate">🌐 Traducir</button><button id="bWa">💬 WhatsApp</button><button id="bRemove">🗑 Quitar de la app</button><button id="bClr">✕</button></div>
 <div id="wsheet"><div class="card2"><b>Enviar por WhatsApp</b><button data-m="text">📝 Texto escaneado</button><button data-m="img">🖼️ Miniatura (imagen)</button><button data-m="both">Ambos: imagen y texto</button><button id="wx" class="ghost">Cancelar</button></div></div>
+<div id="translateSheet"><div class="card2"><b>Traducir texto reconocido</b><label for="targetLanguage">Idioma de destino</label><select id="targetLanguage" class="language-select">
+<option value="es">Español</option><option value="en">English — Inglés</option><option value="pt">Português — Portugués</option><option value="fr">Français — Francés</option><option value="de">Deutsch — Alemán</option><option value="it">Italiano</option><option value="zh-CN">中文 — Chino</option><option value="ja">日本語 — Japonés</option><option value="ko">한국어 — Coreano</option><option value="ar">العربية — Árabe</option><option value="ru">Русский — Ruso</option><option value="hi">हिन्दी — Hindi</option><option value="uk">Українська — Ucraniano</option><option value="nl">Nederlands — Neerlandés</option><option value="tr">Türkçe — Turco</option>
+</select><button id="translateOpen">Abrir traducción</button><button id="translateCancel" class="ghost">Cancelar</button></div></div>
 <div id="toast"></div>
 <div id="modal" role="dialog" aria-modal="true" aria-labelledby="mt"><div id="mh"><span id="mt"></span><a id="mo" target="_blank" rel="noopener">Abrir</a><button id="mc">Cerrar</button></div><div id="mb"></div></div>
 <div id="sharedModal" role="dialog" aria-modal="true" aria-labelledby="sharedTitle"><div id="mh"><span id="sharedTitle">📚 Biblioteca compartida</span><button id="sharedClose">Cerrar</button></div><div id="mb">
@@ -372,13 +378,24 @@ function toast(m){const t=$('toast');t.textContent=m;t.style.display='block';cle
 function go(u){const a=document.createElement('a');a.href=u;a.target='_blank';a.rel='noopener';document.body.appendChild(a);a.click();a.remove()}
 const info=x=>'📄 '+x.name+(x.imageDescription?'\n🖼️ '+x.imageDescription:'')+(x.ocr?'\n📝 Texto: '+x.ocr:(!x.isImg&&x.text?'\n'+x.text.slice(0,1500):''));
 const SEP='\n\n———\n\n';
-function translate(list){
+let translateTargets=[];
+function openTranslate(list){
+  translateTargets=list||[];
+  if(!translateTargets.length){toast('Selecciona al menos un archivo.');return}
+  const hasText=translateTargets.some(x=>x.ocr||x.text||x.imageDescription);
+  if(!hasText){toast('No hay texto reconocido para traducir.');return}
+  const saved=localStorage.getItem('translation-target');
+  if(saved)$('targetLanguage').value=saved;
+  $('translateSheet').classList.add('on');
+  $('targetLanguage').focus();
+}
+function translate(list,language){
   const text=list.map(x=>[
     x.imageDescription?'Descripción de imagen: '+x.imageDescription:'',
     x.isImg?(x.ocr?'Texto reconocido: '+x.ocr:''):((x.text||x.ocr)?'Texto del documento: '+(x.text||x.ocr):'')
   ].filter(Boolean).join('\n')).filter(Boolean).join(SEP).slice(0,4500);
   if(!text){toast('No hay texto reconocido para traducir.');return}
-  go('https://translate.google.com/?sl=auto&tl=es&text='+encodeURIComponent(text)+'&op=translate');
+  go('https://translate.google.com/?sl=auto&tl='+encodeURIComponent(language)+'&text='+encodeURIComponent(text)+'&op=translate');
   toast('Se envió solo el texto a Google Translate; no se envió la imagen.');
 }
 const skey=x=>'sc:v2:'+x.path+x.f.size+x.f.lastModified;
@@ -448,7 +465,7 @@ function decorate(d,x,terms){
   const add=(t,fn)=>{const b=document.createElement('button');b.textContent=t;b.onclick=e=>{e.stopPropagation();fn()};a.appendChild(b)};
   if((x.isImg&&(x.ocr===undefined||x.imageDescription===undefined))||(x.isPdf&&x.needsOcr))add('🔍 Escanear',()=>scan([x]));
   if(x.desc||x.text||x.imageDescription)add('📋 Copiar',()=>copy(info(x)));
-  if(x.ocr||x.text||x.imageDescription)add('🌐 Traducir al español',()=>translate([x]));
+  if(x.ocr||x.text||x.imageDescription)add('🌐 Traducir',()=>openTranslate([x]));
   add('🌐 Web',()=>web(x));
   if(x.isImg)add('🖼 Imágenes',()=>web(x,true));
   if(x.isImg)add('🔎 Lens',()=>lens(x));
@@ -710,7 +727,7 @@ $('scan').onclick=()=>scan(pending());
 $('selAll').onclick=()=>{const it=[...document.querySelectorAll('#res .item')];const all=it.length&&it.every(d=>sel.has(d._x));it.forEach(d=>{all?sel.delete(d._x):sel.add(d._x);d.querySelector('.sel').checked=!all});bar()};
 $('bScan').onclick=()=>scan([...sel]);
 $('bCopy').onclick=()=>copy([...sel].map(info).join(SEP));
-$('bTranslate').onclick=()=>translate([...sel]);
+$('bTranslate').onclick=()=>openTranslate([...sel]);
 $('bWa').onclick=()=>wa([...sel]);
 $('bClr').onclick=()=>{sel.clear();bar();search()};
 function removeSelected(){
@@ -736,11 +753,20 @@ function autoScan(){setTimeout(()=>{const p=pending();if(p.length)scan(p)},400)}
 document.querySelectorAll('#wsheet [data-m]').forEach(b=>b.onclick=()=>sendWa(b.dataset.m));
 $('wx').onclick=()=>$('wsheet').classList.remove('on');
 $('wsheet').onclick=e=>{if(e.target.id==='wsheet')e.currentTarget.classList.remove('on')};
+$('translateOpen').onclick=()=>{
+  const language=$('targetLanguage').value;
+  try{localStorage.setItem('translation-target',language)}catch(_){}
+  $('translateSheet').classList.remove('on');
+  translate(translateTargets,language);
+};
+$('translateCancel').onclick=()=>{$('translateSheet').classList.remove('on')};
+$('translateSheet').onclick=e=>{if(e.target.id==='translateSheet')e.currentTarget.classList.remove('on')};
 $('mc').onclick=()=>$('modal').classList.remove('on');
 document.onkeydown=e=>{
   if(e.key==='Escape'){
     $('modal').classList.remove('on');
     $('wsheet').classList.remove('on');
+    $('translateSheet').classList.remove('on');
     $('sharedModal').classList.remove('on');
   }
 };
