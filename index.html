@@ -843,16 +843,13 @@ async function deleteGalleryFile(item,button){
   $('sharedStatus').textContent='Eliminando '+item.title+'…';
   try{
     const client=getGalleryClient();
-    const {error:metadataError}=await client.from('gallery_metadata').delete().eq('path',item.storagePath);
-    if(metadataError)throw metadataError;
     const {error:storageError}=await client.storage.from(GALLERY_BUCKET).remove([item.storagePath]);
-    if(storageError){
-      const {error:restoreError}=await client.from('gallery_metadata').upsert({
-        path:item.storagePath,title:item.title,description:item.description,featured:item.featured
-      },{onConflict:'path'});
-      if(restoreError)throw new Error('No se pudo eliminar el archivo ni restaurar sus datos. '+storageError.message+' '+restoreError.message);
-      throw storageError;
-    }
+    if(storageError)throw storageError;
+    const {error:metadataError}=await client.from('gallery_metadata').delete().eq('path',item.storagePath);
+    // The storage object is already gone. Metadata cleanup is best-effort and stale
+    // rows do not make deleted files appear in the gallery because the object list
+    // is the source of truth.
+    if(metadataError)$('sharedStatus').textContent='Archivo eliminado. Los datos antiguos se quitarán al sincronizar.';
     await loadSharedFiles();
   }catch(error){
     button.disabled=false;
