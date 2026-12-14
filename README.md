@@ -15,9 +15,13 @@ Los PDF y documentos Office tienen un límite de 20 MB; los archivos de texto, 5
 
 Abre `index.html` en un navegador moderno o publícalo en un alojamiento estático. Selecciona los archivos y empieza a buscar. La barra de selección múltiple permite quitar elementos de la app; esto no borra los originales del dispositivo. Los archivos que eliges para buscar se procesan en el navegador y no se suben. Solo se publican los archivos que selecciones explícitamente con el botón de la galería. La primera carga requiere conexión a internet para descargar las bibliotecas de lectura y OCR desde CDN.
 
+En la página principal puedes instalar el buscador o añadirlo a la pantalla de inicio. En Android, usa **Instalar aplicación** o **Añadir a pantalla de inicio**; en iPhone/iPad, abre la página en Safari, toca **Compartir** y elige **Añadir a pantalla de inicio**. La app conserva en caché la página principal para abrirla sin conexión, pero OCR, traducción y galería requieren internet.
+
 ## Biblioteca compartida
 
 La galería acepta documentos subidos desde el botón **Subir archivo a la galería**. Los archivos cargados intencionalmente se almacenan en un bucket público de Supabase y cualquiera con acceso al sitio puede verlos. Los archivos elegidos para la búsqueda local siguen procesándose en el navegador.
+
+En la biblioteca puedes buscar por nombre o descripción, filtrar por tipo y ordenar por fecha, nombre o tamaño. Cada archivo muestra su formato, tamaño y fecha cuando el servicio los proporciona; archivos publicados manualmente sin esos datos indicarán que no están disponibles.
 
 ### Configuración inicial de Supabase
 

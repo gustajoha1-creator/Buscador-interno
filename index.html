@@ -6,6 +6,10 @@
 <meta name="description" content="Busca archivos por nombre o por el texto que contienen, directamente en tu dispositivo.">
 <meta name="theme-color" content="#2a5bd7">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Buscador">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="./app-icon-192.png">
+<link rel="apple-touch-icon" href="./apple-touch-icon.png">
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
 <script src="supabase-config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -42,6 +46,11 @@ input[type=search]{width:100%;font:inherit;padding:13px 14px;border-radius:12px;
 #sharedModal{position:fixed;inset:0;background:var(--bg);display:none;flex-direction:column;z-index:8;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 #sharedModal.on{display:flex}
 #sharedItems a{display:inline-block;margin-top:8px}
+.gallery-controls{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}
+.gallery-controls input,.gallery-controls select{min-width:0;width:100%;font:inherit;padding:9px;border:1px solid var(--bd);border-radius:10px;background:var(--card);color:var(--tx)}
+.gallery-controls input{grid-column:1/-1}
+.gallery-meta{font-size:12.5px;color:var(--mu);margin-top:4px}
+.install-app{width:auto;margin:8px 0;background:var(--acbg);color:var(--ac)}
 .gallery-form{display:grid;gap:8px;margin:12px 0}
 .gallery-form input,.gallery-form textarea{font:inherit;padding:10px;border:1px solid var(--bd);border-radius:10px;background:var(--card);color:var(--tx)}
 .gallery-form button{width:auto;justify-self:start}
@@ -102,6 +111,7 @@ hr{border:0;border-top:1px solid var(--bd);margin:12px 0}
 <button id="pick">📁 Elegir carpeta</button>
 <input id="f" type="file" webkitdirectory multiple hidden>
 <button id="pick2" style="margin-top:8px;background:var(--acbg);color:var(--ac)">📄 Elegir archivos sueltos (alternativa)</button>
+<button id="installApp" class="install-app" type="button">📲 Instalar o añadir al inicio</button>
 <input id="f2" type="file" multiple hidden>
 <div class="bar" id="bar"><i id="bi"></i></div>
 <button id="scan" hidden></button>
@@ -144,6 +154,15 @@ hr{border:0;border-top:1px solid var(--bd);margin:12px 0}
 </form>
 <div id="gallerySession" class="gallery-auth" hidden></div>
 <button id="gallerySignOut" type="button" hidden style="margin:8px 0;background:var(--acbg);color:var(--ac)">Cerrar sesión de subida</button>
+<div class="gallery-controls" aria-label="Buscar y ordenar archivos">
+  <input id="gallerySearch" type="search" placeholder="Buscar por nombre o descripción…" autocomplete="off" aria-label="Buscar en la galería">
+  <select id="galleryType" aria-label="Filtrar por tipo">
+    <option value="all">Todos los tipos</option><option value="pdf">PDF</option><option value="image">Imágenes</option><option value="office">Office</option><option value="text">Texto y datos</option><option value="other">Otros</option>
+  </select>
+  <select id="gallerySort" aria-label="Ordenar archivos">
+    <option value="recent">Más recientes</option><option value="name">Nombre A-Z</option><option value="size">Tamaño mayor a menor</option>
+  </select>
+</div>
 <div id="sharedItems"></div><hr><p>Los archivos de esta biblioteca son públicos. No subas documentos privados o sensibles.</p>
 </div></div>
 <script>
@@ -805,6 +824,7 @@ document.onkeydown=e=>{
   }
 };
 let sharedFiles=[];
+let galleryExtraMessage='';
 const GALLERY_BUCKET='shared-gallery',MAX_GALLERY_BYTES=20*1024*1024;
 const GALLERY_TYPES={
   pdf:'application/pdf',
@@ -843,14 +863,43 @@ function sharedItem(item,featuredPaths){
     path:item.path,url:url.href,
     title:typeof item.title==='string'&&item.title.trim()?item.title:item.path.split('/').pop(),
     description:typeof item.description==='string'?item.description:'',
-    featured:featuredPaths.has(item.path)
+    featured:featuredPaths.has(item.path),
+    sizeBytes:Number.isFinite(item.sizeBytes)?item.sizeBytes:null,
+    createdAt:typeof item.createdAt==='string'?item.createdAt:''
   };
+}
+function galleryExtension(item){
+  const file=(item.storagePath||item.path||item.title||'').split(/[?#]/)[0],match=file.match(/\.([^.\/]+)$/);
+  return match?match[1].toLowerCase():'';
+}
+function galleryCategory(item){
+  const ext=galleryExtension(item);
+  if(ext==='pdf')return 'pdf';
+  if(/^(jpg|jpeg|png|webp|gif|bmp|svg)$/.test(ext))return 'image';
+  if(/^(doc|docx|xls|xlsx|ppt|pptx|odt|ods)$/.test(ext))return 'office';
+  if(/^(txt|md|csv|tsv|json|xml|html|htm|rtf)$/.test(ext))return 'text';
+  return 'other';
+}
+function galleryFormat(item){
+  const ext=galleryExtension(item);
+  return ext?ext.toUpperCase():'Formato desconocido';
+}
+function gallerySize(item){
+  if(Number.isFinite(item.sizeBytes))return fmt(item.sizeBytes);
+  return 'Tamaño no disponible';
+}
+function galleryDate(item){
+  if(!item.createdAt)return 'Fecha no disponible';
+  const date=new Date(item.createdAt);
+  return Number.isNaN(date.getTime())?'Fecha no disponible':date.toLocaleDateString('es');
 }
 function sharedCard(item){
   const card=document.createElement('div');card.className='featured';
   const title=document.createElement('b');title.textContent=item.title;card.appendChild(title);
   if(item.description){const description=document.createElement('div');description.className='path';description.textContent=item.description;card.appendChild(description)}
-  if(item.size){const size=document.createElement('div');size.className='path';size.textContent=item.size;card.appendChild(size)}
+  const metadata=document.createElement('div');metadata.className='gallery-meta';
+  metadata.textContent=galleryFormat(item)+' · '+gallerySize(item)+' · '+galleryDate(item);
+  card.appendChild(metadata);
   if(item.featured){const tag=document.createElement('span');tag.className='tag';tag.textContent='Destacado en inicio';card.appendChild(tag)}
   if(/\.(jpe?g|png|webp|gif)$/i.test(item.storagePath||item.title)){
     const image=document.createElement('img');image.src=item.url;image.alt=item.title;image.loading='lazy';image.style.cssText='display:block;max-width:100%;max-height:240px;margin-top:8px;border-radius:8px';
@@ -981,15 +1030,32 @@ $('featuredPause').onclick=()=>{
 document.addEventListener('visibilitychange',scheduleFeaturedAdvance);
 window.addEventListener('resize',()=>setFeaturedIndex(featuredIndex));
 function renderSharedFiles(extraMessage=''){
+  galleryExtraMessage=extraMessage;
   const featured=sharedFiles.filter(item=>item.featured);
   featuredTrack.replaceChildren(...featured.map(sharedCard));
   featuredIndex=0;
   $('featuredSection').hidden=featured.length===0;
   updateFeaturedControls();
   scheduleFeaturedAdvance();
-  $('sharedItems').replaceChildren(...sharedFiles.map(sharedCard));
-  const count=sharedFiles.length;
-  $('sharedStatus').textContent=(count?count+' archivo'+(count===1?'':'s')+' disponible'+(count===1?'':'s')+'.':'Todavía no hay archivos compartidos.')+(extraMessage?' '+extraMessage:'');
+  renderSharedList();
+}
+function renderSharedList(){
+  const query=norm($('gallerySearch').value.trim());
+  const type=$('galleryType').value,sort=$('gallerySort').value;
+  const filtered=sharedFiles.filter(item=>{
+    const matchesQuery=!query||norm([item.title,item.description,item.path].join(' ')).includes(query);
+    return matchesQuery&&(type==='all'||galleryCategory(item)===type);
+  });
+  filtered.sort((a,b)=>{
+    if(sort==='name')return a.title.localeCompare(b.title,'es',{sensitivity:'base'});
+    if(sort==='size')return (b.sizeBytes??-1)-(a.sizeBytes??-1)||a.title.localeCompare(b.title,'es',{sensitivity:'base'});
+    return (Date.parse(b.createdAt)||0)-(Date.parse(a.createdAt)||0)||a.title.localeCompare(b.title,'es',{sensitivity:'base'});
+  });
+  $('sharedItems').replaceChildren(...filtered.map(sharedCard));
+  const total=sharedFiles.length;
+  const shown=filtered.length;
+  const status=total?shown+' de '+total+' archivo'+(total===1?'':'s')+' mostrado'+(total===1?'':'s')+'.':"Todavía no hay archivos compartidos.";
+  $('sharedStatus').textContent=status+(galleryExtraMessage?' '+galleryExtraMessage:'');
 }
 async function loadSharedFiles(){
   const messages=[];
@@ -1018,7 +1084,8 @@ async function loadSharedFiles(){
         const {data:publicData}=client.storage.from(GALLERY_BUCKET).getPublicUrl(file.name);
         const metadata=metadataByPath.get(file.name);
         const title=metadata?.title||file.name.replace(/^[a-f0-9-]{36}-/i,'');
-        return {path:'supabase:'+file.name,storagePath:file.name,url:publicData.publicUrl,title,description:metadata?.description||'',size:fmt(file.metadata?.size||0),featured:metadata?.featured===true};
+        const sizeBytes=Number(file.metadata?.size);
+        return {path:'supabase:'+file.name,storagePath:file.name,url:publicData.publicUrl,title,description:metadata?.description||'',sizeBytes:Number.isFinite(sizeBytes)?sizeBytes:null,createdAt:file.created_at||'',featured:metadata?.featured===true};
       });
       sharedFiles=[...remote,...sharedFiles];
     }else messages.push('La subida requiere configurar Supabase una sola vez; consulta “Biblioteca compartida” en el README.');
@@ -1103,6 +1170,34 @@ $('gallerySignOut').onclick=async()=>{
 $('sharedOpen').onclick=()=>{$('sharedModal').classList.add('on');$('sharedClose').focus();loadSharedFiles()};
 $('sharedClose').onclick=()=>$('sharedModal').classList.remove('on');
 $('sharedModal').onclick=e=>{if(e.target.id==='sharedModal')e.currentTarget.classList.remove('on')};
+$('gallerySearch').oninput=renderSharedList;
+$('galleryType').onchange=renderSharedList;
+$('gallerySort').onchange=renderSharedList;
+let deferredInstallPrompt=null;
+const installButton=$('installApp');
+const standalone=matchMedia('(display-mode: standalone)').matches||window.navigator.standalone===true;
+if(standalone){installButton.textContent='✅ Aplicación instalada';installButton.disabled=true}
+window.addEventListener('beforeinstallprompt',event=>{
+  event.preventDefault();
+  deferredInstallPrompt=event;
+  installButton.textContent='📲 Instalar aplicación';
+});
+installButton.onclick=async()=>{
+  if(standalone)return;
+  if(deferredInstallPrompt){
+    try{
+      await deferredInstallPrompt.prompt();
+      const choice=await deferredInstallPrompt.userChoice;
+      toast(choice.outcome==='accepted'?'Aplicación instalada.':'Instalación cancelada.');
+    }catch(error){console.error('No se pudo iniciar la instalación de la app.',error);toast('No se pudo iniciar la instalación. Usa el menú del navegador.')}
+    deferredInstallPrompt=null;
+    return;
+  }
+  const ios=/iphone|ipad|ipod/i.test(navigator.userAgent);
+  toast(ios?'En Safari, toca Compartir y elige “Añadir a pantalla de inicio”.':'Abre el menú del navegador y elige “Instalar aplicación” o “Añadir a pantalla de inicio”.');
+};
+window.addEventListener('appinstalled',()=>{installButton.textContent='✅ Aplicación instalada';installButton.disabled=true;toast('Aplicación instalada.')});
+if('serviceWorker'in navigator)navigator.serviceWorker.register('./service-worker.js').catch(error=>console.error('No se pudo registrar la caché de la app.',error));
 loadSharedFiles();
 </script>
 </body>
