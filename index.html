@@ -80,6 +80,7 @@ hr{border:0;border-top:1px solid var(--bd);margin:12px 0}
 #mh a{background:var(--acbg);color:var(--ac);border-radius:12px;text-decoration:none;font-weight:600}
 #mb{flex:1;overflow:auto;padding:12px;white-space:pre-wrap;word-break:break-word;font:13.5px/1.5 ui-monospace,Menlo,monospace}
 #mb img{max-width:100%}
+#mb video{display:block;max-width:100%;max-height:70vh;margin:0 auto}
 </style>
 </head>
 <body>
@@ -288,8 +289,8 @@ $('f2').onchange=$('f').onchange=async e=>{
   $('bar').style.display='none';
   const readable=files.filter(x=>x.text!==null).length;
   const pdfOcr=files.filter(x=>x.isPdf&&x.needsOcr).length;
-  const unsupported=files.filter(x=>!TEXT.test(x.name)&&!x.isImg&&!x.isPdf&&!x.isDocx&&!x.isExcel&&!x.isPptx).length;
-  const summary=files.length+' archivos: '+readable+' con texto leído, '+files.filter(x=>x.isImg).length+' imágenes y '+pdfOcr+' PDF escaneados por OCR pendientes.'+
+  const unsupported=files.filter(x=>!TEXT.test(x.name)&&!x.isImg&&!x.isVideo&&!x.isPdf&&!x.isDocx&&!x.isExcel&&!x.isPptx).length;
+  const summary=files.length+' archivos: '+readable+' con texto leído, '+files.filter(x=>x.isImg).length+' imágenes, '+files.filter(x=>x.isVideo).length+' videos y '+pdfOcr+' PDF escaneados por OCR pendientes.'+
     (unsupported?' '+unsupported+' formatos no compatibles.':'')+(fail.length?' Errores: '+fail.slice(0,3).join(' · '):'');
   showScan();search();
   if(!$('q').value.trim())$('status').textContent=summary;
@@ -360,6 +361,9 @@ function openFile(x,terms){
     const image=document.createElement('img');image.alt=x.name;image.src=url;mb.appendChild(image);
     if(x.imageDescription){const caption=document.createElement('p');caption.textContent=x.imageDescription;mb.appendChild(caption)}
     if(x.ocr){const text=document.createElement('div');text.innerHTML='<hr><b>Texto leído:</b><br>'+hl(x.ocr,terms);mb.appendChild(text)}
+  }
+  else if(x.isVideo){
+    const video=document.createElement('video');video.src=url;video.controls=true;video.preload='metadata';video.playsInline=true;video.setAttribute('aria-label','Vista previa de '+x.name);mb.appendChild(video);
   }
   else if(x.text!==null){mb.innerHTML=hl(x.text.slice(0,200000),terms)}
   else{mb.textContent='No hay vista previa para este tipo de archivo. Toca “Abrir”.'}
@@ -448,17 +452,7 @@ async function sendWa(mode){
   $('wsheet').classList.remove('on');
   const text=wl.filter(x=>x.desc||x.text||x.imageDescription).map(info).join(SEP);
   if(mode==='original'){
-    const files=wl.filter(x=>x.isPdf||x.isVideo).map(x=>x.f);
-    if(!files.length){toast('Selecciona un PDF o video para compartir el archivo original.');return}
-    try{
-      if(!navigator.canShare||!navigator.canShare({files})||!navigator.share){
-        toast('Este navegador no permite compartir archivos originales. Prueba desde un teléfono compatible.');
-        return;
-      }
-      await navigator.share({files,title:'Compartir archivos originales'});
-    }catch(error){
-      if(error.name!=='AbortError')toast(error.message||'No se pudieron compartir los archivos originales.');
-    }
+    await shareOriginal(wl);
     return;
   }
   if(mode==='text'){
@@ -470,6 +464,19 @@ async function sendWa(mode){
   const data=mode==='both'?{files,text}:{files};
   try{if(navigator.canShare&&navigator.canShare(data)){await navigator.share(data);return}}catch(e){if(e.name==='AbortError')return}
   toast('Tu teléfono no permite compartir la imagen desde aquí. Prueba con “Texto escaneado”.');
+}
+async function shareOriginal(list){
+  const files=list.filter(x=>x.isPdf||x.isVideo).map(x=>x.f);
+  if(!files.length){toast('Selecciona un PDF o video para compartir el archivo original.');return}
+  try{
+    if(!navigator.canShare||!navigator.canShare({files})||!navigator.share){
+      toast('Este navegador no permite compartir archivos originales. Prueba desde un teléfono compatible.');
+      return;
+    }
+    await navigator.share({files,title:'Compartir archivos originales'});
+  }catch(error){
+    if(error.name!=='AbortError')toast(error.message||'No se pudieron compartir los archivos originales.');
+  }
 }
 function decorate(d,x,terms){
   d._x=x;
@@ -493,6 +500,7 @@ function decorate(d,x,terms){
   if((x.isImg&&(x.ocr===undefined||x.imageDescription===undefined))||(x.isPdf&&x.needsOcr))add('🔍 Escanear',()=>scan([x]));
   if(x.desc||x.text||x.imageDescription)add('📋 Copiar',()=>copy(info(x)));
   if(x.ocr||x.text||x.imageDescription)add('🌐 Traducir',()=>openTranslate([x]));
+  if(x.isPdf||x.isVideo)add('📎 Compartir original',()=>shareOriginal([x]));
   add('🌐 Web',()=>web(x));
   if(x.isImg)add('🖼 Buscar similares',()=>lens(x));
   add('💬 WhatsApp',()=>wa([x]));
