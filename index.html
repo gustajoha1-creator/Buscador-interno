@@ -114,7 +114,7 @@ hr{border:0;border-top:1px solid var(--bd);margin:12px 0}
 <div id="res" style="margin-top:12px"></div>
 </main>
 <div id="bar2"><span id="bn"></span><button id="bScan">🔍 Escanear</button><button id="bCopy">📋 Copiar</button><button id="bTranslate">🌐 Traducir</button><button id="bWa">💬 WhatsApp</button><button id="bRemove">🗑 Quitar de la app</button><button id="bClr">✕</button></div>
-<div id="wsheet"><div class="card2"><b>Enviar por WhatsApp</b><button data-m="text">📝 Texto escaneado</button><button data-m="img">🖼️ Miniatura (imagen)</button><button data-m="both">Ambos: imagen y texto</button><button id="wx" class="ghost">Cancelar</button></div></div>
+<div id="wsheet"><div class="card2"><b>Compartir por WhatsApp</b><button data-m="text">📝 Texto escaneado</button><button data-m="img">🖼️ Miniatura (imagen)</button><button data-m="both">Ambos: imagen y texto</button><button id="waOriginal" data-m="original" hidden>📎 PDF/video original</button><small>Para adjuntar archivos originales, el teléfono abrirá su menú de compartir; elige WhatsApp si aparece.</small><button id="wx" class="ghost">Cancelar</button></div></div>
 <div id="translateSheet"><div class="card2"><b>Traducir texto reconocido</b><label for="targetLanguage">Idioma de destino</label><select id="targetLanguage" class="language-select">
 <option value="es">Español</option><option value="en">English — Inglés</option><option value="pt">Português — Portugués</option><option value="fr">Français — Francés</option><option value="de">Deutsch — Alemán</option><option value="it">Italiano</option><option value="zh-CN">中文 — Chino</option><option value="ja">日本語 — Japonés</option><option value="ko">한국어 — Coreano</option><option value="ar">العربية — Árabe</option><option value="ru">Русский — Ruso</option><option value="hi">हिन्दी — Hindi</option><option value="uk">Українська — Ucraniano</option><option value="nl">Nederlands — Neerlandés</option><option value="tr">Türkçe — Turco</option>
 </select><button id="translateOpen">Abrir traducción</button><button id="translateCancel" class="ghost">Cancelar</button></div></div>
@@ -264,6 +264,7 @@ $('f2').onchange=$('f').onchange=async e=>{
   files=list.map(f=>({
     f,name:f.name,path:f.webkitRelativePath||f.name,nn:norm(f.name),text:null,nt:'',
     isImg:/\.(jpe?g|png|webp|gif)$/i.test(f.name)&&f.size<=MAXDOCB,
+    isVideo:f.type.startsWith('video/')||/\.(mp4|webm|mov|m4v|3gp|ogv|avi|mkv)$/i.test(f.name),
     isPdf:/\.pdf$/i.test(f.name),
     isDocx:/\.docx$/i.test(f.name),
     isExcel:/\.(xlsx|xls)$/i.test(f.name),
@@ -438,10 +439,28 @@ function lens(x){
   toast('Se abrió Google Lens. Toca el ícono de cámara para elegir esta imagen y buscar similares.');
 }
 let wl=[];
-function wa(list){wl=list;$('wsheet').classList.add('on')}
+function wa(list){
+  wl=list;
+  $('waOriginal').hidden=!list.some(x=>x.isPdf||x.isVideo);
+  $('wsheet').classList.add('on');
+}
 async function sendWa(mode){
   $('wsheet').classList.remove('on');
   const text=wl.filter(x=>x.desc||x.text||x.imageDescription).map(info).join(SEP);
+  if(mode==='original'){
+    const files=wl.filter(x=>x.isPdf||x.isVideo).map(x=>x.f);
+    if(!files.length){toast('Selecciona un PDF o video para compartir el archivo original.');return}
+    try{
+      if(!navigator.canShare||!navigator.canShare({files})||!navigator.share){
+        toast('Este navegador no permite compartir archivos originales. Prueba desde un teléfono compatible.');
+        return;
+      }
+      await navigator.share({files,title:'Compartir archivos originales'});
+    }catch(error){
+      if(error.name!=='AbortError')toast(error.message||'No se pudieron compartir los archivos originales.');
+    }
+    return;
+  }
   if(mode==='text'){
     if(!text){toast('Aún no hay texto escaneado.');return}
     go('https://wa.me/?text='+encodeURIComponent(text.slice(0,3500)));return;
